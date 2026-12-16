@@ -24,7 +24,8 @@ export async function codexFixture(home, env) {
     'planner', 'reviewer', 'assistant']
   const thread = { id: codexThreadId, projectId: project.id, cwd, name: 'Palette history', preview: 'Palette history',
     createdAt: now, updatedAt: now, model: 'local-one', modelProvider: 'openai', source: 'cli', status: { type: 'notLoaded' } }
-  const archived = { ...thread, id: randomUUID(), name: 'Retired example', archived: true }
+  // 归档标题可跳字匹配另一条会话的 ID 前缀，验证聚合目录中回车打开的目标。
+  const archived = { ...thread, id: randomUUID(), name: 'Retired example ' + [...codexThreadId.slice(0, 8)].join('-'), archived: true }
   const threads = Array.from({ length: Number(process.env.BENCH || 1) }, (_, i) => i === 0 ? thread : {
     ...thread, id: randomUUID(), name: '项目设置与会话记录检索测试 ' + i, updatedAt: now - i,
   })

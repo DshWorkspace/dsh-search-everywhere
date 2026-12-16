@@ -30,9 +30,48 @@ test('会话 ID 可按原文或连续片段查找，支持跨字段组合，不�
   const index = await createIndex([{ kind: 'project', id, label: '开发项目' }, session, other])
   assert.deepEqual(index.search(id), [session])
   assert.deepEqual(index.search(session.id), [session])
-  assert.deepEqual(index.search('41EA-7131'), [session, other])
+  assert.deepEqual(index.search('41EA-7131'), [other, session])
   assert.deepEqual(index.search('开发项目 41ea 索引'), [session])
   assert.deepEqual(index.search('41ea7131'), [])
+})
+
+test('完整 ID、连续标题、ID 前缀、跳字标题依次优先，聚合来源和多词查询沿用同一规则', async () => {
+  const session = { kind: 'session', detail: '开发项目' }
+  const fuzzy = { ...session, id: 'old', label: '日志 01-a2-7f-3a', updatedAt: 1 }
+  const prefix = { ...session, id: 'codex:01a27f3a-1234', label: '诊断展示', updatedAt: 2 }
+  const exact = { ...session, id: 'acp:local:01a27f3a', label: '任务记录', updatedAt: 0 }
+  const title = { ...session, id: 'new', label: '提交 01a27f3a', updatedAt: 3 }
+  const index = await createIndex([fuzzy, prefix, title, exact])
+  for (const query of [' 01A27F3A ', '开发项目 01a27f3a']) {
+    assert.deepEqual(index.search(query), [exact, title, prefix, fuzzy])
+  }
+  assert.deepEqual(index.search('codex:01a27f3a'), [prefix])
+  assert.deepEqual(index.search('开发项目 01a27f3a 诊断'), [prefix])
+})
+
+test('短查询保留项目、拼音和操作别名的连续命中，ID 只允许连续匹配', async () => {
+  const project = { kind: 'project', label: '工具 hx' }
+  const action = { kind: 'action', label: '操作', terms: ['hx action'] }
+  const accented = { kind: 'action', label: 'Résumé' }
+  const title = { kind: 'session', id: 'other', label: '会话核心' }
+  const prefix = { kind: 'session', id: 'hx-1', label: '诊断' }
+  const gap = { kind: 'session', id: 'h-x', label: '其他' }
+  const fuzzy = { kind: 'session', id: 'x', label: '活动项目' }
+  const other = { kind: 'session', id: 'resume-1', label: '历史' }
+  const index = await createIndex([project, prefix, gap, title, fuzzy, action, other, accented])
+  assert.deepEqual(index.search('hx'), [action, project, title, prefix, fuzzy])
+  assert.deepEqual(index.search('resume'), [accented, other])
+})
+
+test('只在相关性相同的会话间按更新时间降序，时间相同和空查询保留目录顺序', async () => {
+  const rows = [1, 3, 3, 4].map((updatedAt, i) => ({
+    kind: 'session', id: 'session-' + i, updatedAt, label: i === 3 ? '其他测试' : '测试',
+  }))
+  const [old, recent, same, partial] = rows
+  const index = await createIndex(Object.freeze(rows))
+  assert.deepEqual(index.search('测试'), [recent, same, old, partial])
+  assert.deepEqual(index.search('session-'), [partial, recent, same, old])
+  assert.deepEqual(index.search('  '), [old, recent, same, partial])
 })
 
 test('无标题会话和用原始 ID 作标题的聚合会话均显示未命名，保留各自的导航 ID', async () => {

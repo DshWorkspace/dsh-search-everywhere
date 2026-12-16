@@ -1,6 +1,36 @@
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import { pinyin } from 'pinyin-pro'
 
+/** DSH 将 ID 视为普通子串。仅提升已命中的完整 ID 和前缀，避免给 ID 开启跳字匹配。 */
+function rankIds(matches, query, continuousNames) {
+  const terms = query.normalize('NFKC').toLowerCase().trim().split(/\s+/u)
+  const exact = new Set()
+  const prefixes = new Set()
+  const prefixTerms = new Set()
+  for (const row of matches) {
+    if (row.kind !== 'session') continue
+    // 聚合目录在原始 ID 前附加来源，如 codex: 或 acp:local:。
+    const id = row.id.normalize('NFKC').toLowerCase()
+    const raw = id.slice(id.lastIndexOf(':') + 1)
+    if (terms.includes(id) || terms.includes(raw)) {
+      exact.add(row)
+      continue
+    }
+    for (const term of terms) {
+      if (id.startsWith(term) || raw.startsWith(term)) {
+        prefixes.add(row)
+        prefixTerms.add(term)
+      }
+    }
+  }
+  if (!exact.size && !prefixes.size) return matches
+
+  // 组合查询只比较能命中 ID 前缀的词，项目名等其余条件仍由 DSH 评分。
+  const direct = new Set([...prefixTerms].flatMap(continuousNames))
+  const rank = row => exact.has(row) ? 0 : direct.has(row) ? 1 : prefixes.has(row) ? 2 : 3
+  return matches.toSorted((a, b) => rank(a) - rank(b))
+}
+
 /** 拼音仅作为检索别名。每个索引内的项目名称和重复标题只转写一次。 */
 export async function createIndex(rows, signal, cache = new Map()) {
   function initials(text) {
@@ -25,7 +55,28 @@ export async function createIndex(rows, signal, cache = new Map()) {
       start = performance.now()
     }
   }
-  if (!signal?.aborted) return new TextSearchIndex(rows, row => keys.get(row))
+  if (signal?.aborted) return
+  // DSH 同分保留建索引的顺序。仅重排会话所在的位置，不修改侧栏和空查询共用的目录。
+  const sessions = rows.filter(row => row.kind === 'session')
+  if (!sessions.length) return new TextSearchIndex(rows, row => keys.get(row))
+  sessions.sort((a, b) => b.updatedAt - a.updatedAt)
+  let next = 0
+  const ordered = rows.map(row => row.kind === 'session' ? sessions[next++] : row)
+  const index = new TextSearchIndex(ordered, row => keys.get(row))
+  // DSH 不公开各项分数。只在遇到 ID 前缀时用同一组标题和别名判断连续命中，
+  // 复用 DSH 的大小写、全角和变音符号处理，并在后续按键间复用索引。
+  let names
+  function continuousNames(term) {
+    names ??= new TextSearchIndex(ordered, row => ({ substring: keys.get(row).fuzzy }))
+    return names.search(term)
+  }
+  return {
+    search(query) {
+      if (!query.trim()) return rows
+      const matches = index.search(query)
+      return matches.length < 2 ? matches : rankIds(matches, query, continuousNames)
+    },
+  }
 }
 
 /** 访问顺序不受流式回复、标题修改和后台会话活动影响。 */

@@ -38,6 +38,9 @@ export async function checkAggregate(page, project) {
     await dialog.getByText('No results').waitFor()
     gate.resolve()
     await option('Palette history').waitFor({ timeout: 15000 })
+    await input.fill(codexThreadId.slice(0, 8))
+    await option('Retired example').waitFor()
+    await dialog.getByRole('option', { selected: true }).filter({ hasText: 'Palette history' }).waitFor()
     await key('Enter')
     await main.getByText('local-one', { exact: true }).first().waitFor()
   } finally {

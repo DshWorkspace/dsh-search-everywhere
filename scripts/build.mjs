@@ -12,7 +12,11 @@ await build({
   banner: { js: `window.__ModuleLoader__.load({ id: ${JSON.stringify(pkg.name)}, factory: (require) => { const module = { exports: {} };` },
   footer: { js: 'return module.exports; } });' },
 })
-for (const [name, dir] of Object.entries({ DSH: '@deepseek-ai/dsh-client-ui-workspace', 'pinyin-pro': 'pinyin-pro', fuzzysort: 'fuzzysort' })) {
+const licenses = {
+  DSH: '@deepseek-ai/dsh-client-ui-workspace', 'pinyin-pro': 'pinyin-pro', fuzzysort: 'fuzzysort',
+  'use-sync-external-store': 'use-sync-external-store',
+}
+for (const [name, dir] of Object.entries(licenses)) {
   await copyFile(new URL('../node_modules/' + dir + '/LICENSE', import.meta.url),
     new URL('../dist/LICENSE-' + name + '.txt', import.meta.url))
 }

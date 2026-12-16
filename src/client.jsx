@@ -6,6 +6,7 @@ import { actionRows, commands, terms } from './actions.js'
 import { listenForShift } from './keyboard.js'
 import { sidebar } from './sidebar.jsx'
 import { updateRecent } from './search.js'
+import { settingsRows } from './settings.js'
 import { Palette } from './palette.jsx'
 
 export const inject = ['slots', 'locale', 'shortcuts', 'sessions', 'workspaces', 'uiWorkspace', 'contextMenus']
@@ -60,7 +61,7 @@ export function apply(ctx) {
     for (const row of data.projects) row.run = () => actions.switchProject(data, row)
     for (const row of data.sessions) row.run = () => row.archived ? data.notifyArchivedNotOpenable() : data.open(row.id)
     const entries = actionRows(ctx, t, actions.commands, data, target)
-    panel.set({ data, sessionId, rows: [...data.projects, ...data.sessions, ...entries], recent: recent.getSnapshot() })
+    panel.set({ data, sessionId, rows: [...data.projects, ...data.sessions, ...entries, ...settingsRows(ctx, t)], recent: recent.getSnapshot() })
   }
   ctx.effect(() => {
     function selected() {

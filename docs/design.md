@@ -21,3 +21,19 @@
 - 模型优先复用 conversation.input.model 的目录与 select。独立配置的 Agent 沿用 modelDirectories。读取目录时不改草稿，切换后不传播到其他会话。
 - DSH 0.3.0-rc.2 的侧栏组件、uiWorkspace.selection 和快捷键 registry.invoke 是升级时需要复查的内部接口。后者只用于从面板执行已知的原生命令，接口不可用时隐藏对应行。新增可绑定命令由 shortcuts.register 管理，双击 Shift 使用固定输入观察和释放事件。
 - 自测执行 npm test。浏览器测试先打包，设置 DSH_BIN 和 CHROMIUM_BIN 或 FIREFOX_BIN，再运行 npm run test:web。设置 WINDOWS=1 可模拟 Windows 按键配置。可选的 ORDER_PLUGIN 和 CODEX_PLUGIN 是各自的本地安装包路径，REVERSE=1 反转安装顺序。集成测试创建独立 Profile，使用回环假模型、测试套接字和本地 ACP 夹具，退出后移除 Profile。
+
+## 设置搜索
+
+已确认的第二阶段覆盖设置页检索、具体设置项定位和简单设置的直接修改。收藏、结果改键、文件与正文搜索继续在功能清单中跟踪。
+
+- 「全部」与「设置」共用搜索框。空查询的快速切回行为保持不变。设置结果使用所属页面或分组区分同名选项。
+- 读取 DSH 当前窗口的设置导航和插件配置目录。第三方注册的页面沿用原有标题、身份和访问条件。仅索引公开的名称与别名，搜索时不挂载设置页，不读取输入内容、密钥和凭据。
+- 页面及复杂选项回车打开对应原生页面。需要时展开所属分组，滚动并聚焦控件。权限及其他有确认流程的配置始终走原入口。
+- 简单设置回车进入面板内的原生选项或开关，右方向键定位到原页面。选择后由原组件或原有服务应用，取消未提交的选择不写入。区分当前会话模型与 Profile 默认模型。
+- 验收覆盖注册及卸载、同名结果、原生设置和插件管理跳转、折叠内容定位、只读状态、实际保存与重新读取，以及快捷键和输入法回归。
+
+### 第三方接入
+
+- 新设置页直接用 DSH 原有的 settings.section 注册。标题取自设置窗口的 sections 快照，跳转通过同一窗口的 openSection。通用设置组内的插件条目在原槽声明 label，并将它用于控件的可访问名称或可见标题，就能按当前语言搜索和定位。不要把字段的当前内容放进 label。
+- 插件管理器已将 plugins.item、plugins.bundle.config 和 plugins.row.config 汇总为 configLedger。使用它和 pluginNavigation 定位内置页和包。DSH 尚未提供 openRow，行配置还要调用管理器的 setView。无需另外维护插件列表或登记搜索服务。
+- 已适配的无独立 store 设置行按用户选择挂载，使用 DSH 的 bindSnapshotSelector 和原有 inject。多行注册只呈现目标行与保存错误。升级 DSH 时检查行的文案键、表单 ID、React 分组结构和原生 Menu、Switch 的焦点行为。未适配条目仅定位，权限和凭据不提供快捷写入。

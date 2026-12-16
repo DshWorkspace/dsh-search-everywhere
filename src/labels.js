@@ -1,8 +1,9 @@
 export const locale = 'dsh-search-everywhere'
 export const labels = {
   zh: {
-    open: '全局搜索', close: '关闭', categories: '搜索范围', all: '全部', project: '项目', session: '会话',
-    action: '操作', model: '模型', placeholder: '搜索项目、会话、操作或模型', empty: '没有匹配的结果',
+    open: '全局搜索', close: '关闭', categories: '搜索范围', all: '全部', project: '项目', session: '会话', sessionTab: '会话',
+    action: '操作', model: '模型', settings: '设置', placeholder: '搜索项目、会话、设置、操作或模型',
+    settingsPage: '设置页', pluginSettings: '插件配置', locate: '在设置中打开', empty: '没有匹配的结果',
     shift: '双击 Shift', back: '返回', more: '更多操作', filter: '筛选', current: '当前', archived: '已归档',
     previousProject: '上一个项目', nextProject: '下一个项目', previousSession: '上一个会话', nextSession: '下一个会话',
     expand: '展开当前项目', collapse: '折叠当前项目', expandAll: '展开全部项目', collapseAll: '折叠全部项目',
@@ -14,7 +15,8 @@ export const labels = {
   },
   en: {
     open: 'Search everywhere', close: 'Close', categories: 'Search scope', all: 'All', project: 'Projects',
-    session: 'Sessions', action: 'Actions', model: 'Models', placeholder: 'Find projects, sessions, actions or models',
+    session: 'Sessions', sessionTab: 'Chats', action: 'Actions', model: 'Models', settings: 'Settings', placeholder: 'Search everywhere',
+    settingsPage: 'Settings page', pluginSettings: 'Plugin configuration', locate: 'Go to setting',
     empty: 'No results', shift: 'Double Shift', back: 'Back', more: 'More actions', filter: 'Filter',
     current: 'Current', archived: 'Archived', previousProject: 'Previous project', nextProject: 'Next project',
     previousSession: 'Previous session', nextSession: 'Next session', expand: 'Expand current project',

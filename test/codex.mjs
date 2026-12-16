@@ -29,7 +29,9 @@ export async function codexFixture(home, env) {
       'thread/read': { thread: { ...thread, turns: [] } },
       'config/read': { config: { model: 'local-one', model_provider: 'openai' } },
       'modelProvider/list': { data: [{ id: 'openai', name: 'Test' }], defaultProviderId: 'openai' },
-      'model/list': page(['local-one','local-two'].map(model => ({ id: model, model, displayName: model }))),
+      'model/list': page(['local-one', 'local-two'].map(model => ({ id: model, model, displayName: model,
+        defaultReasoningEffort: 'low', supportedReasoningEfforts: ['low', 'high'].map(reasoningEffort => ({ reasoningEffort })),
+      }))),
     }[method]
     socket.send(JSON.stringify(result ? { id, result } : { id, error: { code: -32601, message: method } }))
   }))

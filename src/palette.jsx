@@ -6,13 +6,14 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { createIndex, initialRows, updateRecent } from './search.js'
 import { activeModels, modelRows } from './models.js'
+import { SettingEditor } from './setting-editor.jsx'
 import { projectActions, sessionActions } from './actions.js'
 
-const categories = ['all', 'project', 'session', 'action', 'model']
+const categories = ['all', 'project', 'session', 'action', 'settings', 'model']
 const none = () => null
 const idle = () => () => {}
 const root = { category: 'all', query: '', index: 0 }
-const canExpand = row => row?.kind === 'project' || row?.kind === 'session'
+const canExpand = row => row?.kind === 'project' || row?.kind === 'session' || row?.editor || row?.choices
 
 function useModels(ctx, id) {
   const owner = useMemo(() => activeModels(ctx, id), [ctx, id])
@@ -79,7 +80,10 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
     const keepFocus = event => {
       if (dialog.contains(event.target)) return
       const top = [...document.querySelectorAll(modalSelector)].at(-1)
-      if (top === dialog) input.current?.focus({ preventScroll: true })
+      if (top === dialog) {
+        const target = input.current ?? dialog.querySelector('[data-settings-editor]')
+        target?.focus({ preventScroll: true })
+      }
     }
     document.addEventListener('focusin', keepFocus)
     const onResize = () => resize(pageSize())
@@ -94,6 +98,10 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
   }, [])
   useEffect(() => () => menu?.resolution.dispose(), [menu])
 
+  useLayoutEffect(() => {
+    if (!view.editor) input.current?.focus()
+  }, [view.editor])
+
   function change(next) {
     setError('')
     setView(next)
@@ -106,13 +114,22 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
   function category(key) {
     change({ ...root, category: key, query: view.query })
   }
+  // 先完成原生弹窗的回焦，再把键盘交给目标页面。
+  function closeAndRun(row) {
+    flushSync(close)
+    row.run()
+  }
   function drill(row) {
+    if (row.kind === 'settings') return closeAndRun(row)
     const next = { ...root, parent: view, title: row.label }
     if (row.kind === 'session') change({ ...next, menu: sessionActions(ctx, t, row) })
     else change({ ...next, items: row.items ?? projectActions(t, data, row) })
   }
   async function run(row) {
     if (!row || saving) return
+    if (row.available && !row.available()) return close()
+    if (row.editor) return change({ ...root, parent: view, editor: row })
+    if (row.choices) return change({ ...root, parent: view, title: row.label, items: row.choices() })
     if (row.items || row.archived) return drill(row)
     if (row.category) return change({ ...root, category: row.category })
     if (row.kind === 'model') {
@@ -127,20 +144,20 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
       return
     }
     if (row.kind === 'action' && !view.parent) used.set(updateRecent(used.getSnapshot(), row.id))
-    // 原生弹窗在卸载时恢复焦点。先恢复，再由会话、阅读区或下一层原生对话框接管。
+    // 会话菜单在弹窗卸载时释放，需要先提交选择。
     if (menu) {
       row.run()
       close()
     } else {
-      flushSync(close)
-      row.run()
+      closeAndRun(row)
     }
   }
   function move(delta) {
     if (results.length) setView({ ...view, index: (at + delta + results.length) % results.length })
   }
   function keydown(event) {
-    if (event.ctrlKey || event.metaKey || event.altKey || composition.current?.guards(event.nativeEvent)) return
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || composition.current?.guards(event.nativeEvent)) return
+    if (view.editor && document.querySelector('[data-menu-popup], [role="menu"]')) return
     if (event.key === 'Escape' && !event.shiftKey) {
       event.preventDefault()
       if (!event.repeat) back()
@@ -171,31 +188,33 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
     }
     event.preventDefault()
   }
-  const tabs = categories.map(value => ({ value, label: t(value), id: prefix + value, panelId: prefix }))
+  const tabs = categories.map(value => ({ value, label: t(value === 'session' ? 'sessionTab' : value), id: prefix + value, panelId: prefix }))
   return <Modal open title={t('open')} closeLabel={t('close')} onClose={close}
     shortcutModal="searchEverywhere" onKeyDownCapture={keydown}
-    footer={<>
+    footer={view.editor ? null : <>
       <Tag tone="quiet">{Math.max(0, at + 1)} / {results.length}</Tag>
       {results.length > size && <>
         <Button size="sm" aria-label={t('previous')} disabled={!start} onClick={() => change({ ...view, index: start - size })}>‹</Button>
         <Button size="sm" aria-label={t('next')} disabled={start + size >= results.length} onClick={() => change({ ...view, index: start + size })}>›</Button>
       </>}
-      {canExpand(selected) && <Button size="sm" onClick={() => drill(selected)}>{t('more')} →</Button>}
+      {canExpand(selected) && <Button size="sm" onClick={() => drill(selected)}>{t(selected.kind === 'settings' ? 'locate' : 'more')} →</Button>}
       <Switch checked={shift} onChange={value => enabled.set(value)} label={t('shift')} title={t('shift')} />
       <Tag tone="quiet">{t('shift')}</Tag>
     </>}>
-    {view.parent ? <Button size="sm" title={view.title} onClick={back}>← {t('back')}</Button>
-      : <SegmentedTabs size="sm" items={tabs} value={view.category} onChange={category} label={t('categories')} />}
-    <Input type="search" ref={input} data-modal-autofocus autoComplete="off" spellCheck={false}
-      icon={<IconSearchOutlineRegular size={16} />} aria-label={t('filter')}
-      placeholder={view.title ?? t('placeholder')} value={view.query}
-      onChange={event => change({ ...view, query: event.target.value, index: 0 })} />
-    <div id={prefix} role="tabpanel" aria-labelledby={view.parent ? undefined : prefix + view.category}>
-      {error && <span role="alert">{error}</span>}
-      {!results.length && <Tag tone="quiet">{view.category === 'model' && !models.rows.length
-        ? models.loading ? t('wait') : models.error || t('unavailable') : t('empty')}</Tag>}
-      {results.slice(start, start + size).map((row, i) =>
-        <Result key={row.kind + ':' + row.id} row={row} t={t} active={start + i === at} run={() => void run(row)} />)}
-    </div>
+    {view.editor ? <SettingEditor row={view.editor} t={t} back={back} locate={() => closeAndRun(view.editor)} /> : <>
+      {view.parent ? <Button size="sm" title={view.title} onClick={back}>← {t('back')}</Button>
+        : <SegmentedTabs size="sm" items={tabs} value={view.category} onChange={category} label={t('categories')} />}
+      <Input type="search" ref={input} data-modal-autofocus autoComplete="off" spellCheck={false}
+        icon={<IconSearchOutlineRegular size={16} />} aria-label={t('filter')}
+        placeholder={view.title ?? t('placeholder')} value={view.query}
+        onChange={event => change({ ...view, query: event.target.value, index: 0 })} />
+      <div id={prefix} role="tabpanel" aria-labelledby={view.parent ? undefined : prefix + view.category}>
+        {error && <span role="alert">{error}</span>}
+        {!results.length && <Tag tone="quiet">{view.category === 'model' && !models.rows.length
+          ? models.loading ? t('wait') : models.error || t('unavailable') : t('empty')}</Tag>}
+        {results.slice(start, start + size).map((row, i) =>
+          <Result key={row.kind + ':' + row.id} row={row} t={t} active={start + i === at} run={() => void run(row)} />)}
+      </div>
+    </>}
   </Modal>
 }

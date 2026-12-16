@@ -1,3 +1,4 @@
+import { checkSettings } from './settings-web.mjs'
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -240,6 +241,9 @@ try {
   await page.waitForFunction(id => document.querySelector('[data-slot="main"] [data-conversation-session]')?.dataset.conversationSession !== id, first)
   await choose('Alpha')
   await page.waitForFunction(id => document.querySelector('[data-slot="main"] [data-conversation-session]')?.dataset.conversationSession === id, first)
+  await checkSettings(page, open, 'dsh')
+  await choose('Alpha')
+  await main.waitFor()
   await choose('keyboard shortcuts')
   await page.getByRole('dialog').getByText('Search everywhere', { exact: true }).first().waitFor()
   await key('Escape')
@@ -283,6 +287,7 @@ try {
         await main.getByText('local-one', { exact: true }).first().waitFor()
         await choose('local-two')
         await main.getByText('local-two', { exact: true }).first().waitFor()
+        await checkSettings(page, open, mode)
       } else {
         await choose(title)
         await main.getByText(/Agent One/).first().waitFor()

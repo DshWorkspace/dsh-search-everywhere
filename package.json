@@ -1,6 +1,10 @@
 {
   "name": "dsh-search-everywhere",
-  "version": "0.1.0",
+  "version": "0.1.1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lingsamuel/dsh-search-everywhere.git"
+  },
   "description": "DeepSeek Harness Web 全局搜索与键盘导航",
   "type": "module",
   "engines": {

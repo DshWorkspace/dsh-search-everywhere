@@ -33,6 +33,7 @@ export function sidebarRows(source, order, scope) {
   const projects = groups.filter(group => available.has(group.key)
     && (!scope?.projects || scope.projects.has(group.key))).map(group => ({
     id: group.key, label: group.label, path: group.cwd, kind: 'project',
+    terms: source.directory?.workspaceSources(group.key),
     expanded: groupExpansion[group.key] ?? branches.has(group.key),
   })).sort((a, b) => (ranks.get(a.id) ?? Infinity) - (ranks.get(b.id) ?? Infinity))
   const owners = new Map()
@@ -49,7 +50,8 @@ export function sidebarRows(source, order, scope) {
     // 部分来源用原始 ID 代替空标题，聚合页还会给导航 ID 加上来源前缀。
     const name = !title || title === id || id.endsWith(':' + title) ? '' : title
     return {
-      id, kind: 'session', title: name, label: name || source.untitled, detail: owner?.label, project: owner?.key, path: row.cwd,
+      id, kind: 'session', title: name, label: name || source.untitled, project: owner?.key, path: row.cwd,
+      detail: [source.directory?.sessionSource(id), owner?.label].filter(Boolean).join(' · '),
       archived: row.archived, updatedAt: row.updatedAt,
     }
   })
@@ -81,5 +83,5 @@ export function recentSidebarRows(source, recent, scope) {
     groups.get(owner).sessionIds.push(id)
   }
   return sidebarRows({ list: { ...list, ids, byId }, workspaces: [...groups.values()], rowState,
-    groupExpansion: source.groupExpansion, ungroupedSessionIds: ids, untitled: source.untitled }, [], scope)
+    groupExpansion: source.groupExpansion, directory: source.directory, ungroupedSessionIds: ids, untitled: source.untitled }, [], scope)
 }

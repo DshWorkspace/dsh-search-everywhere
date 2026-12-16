@@ -1,3 +1,4 @@
+import './providers.test.mjs'
 import './paging.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -283,4 +284,19 @@ test('切换范围后停止转写旧索引，保留已准备好的拼音供下�
   assert.equal(old, undefined)
   assert.equal(cache.has('其他会话'), false)
   assert.deepEqual((await createIndex([first], undefined, cache)).search('srk'), [first])
+})
+
+test('聚合目录按来源查询同名会话和项目，显示归档记录且只保留一个合并项目', async () => {
+  const ids = ['one', 'two']
+  const byId = Object.fromEntries(ids.map(id => [id, { id, title: '同名', displayTitle: '同名', retainedBy: {}, updatedAt: 1 }]))
+  const directory = { sessionSource: id => id === 'one' ? 'Aster' : 'Orchid', workspaceSources: () => ['Aster', 'Orchid'] }
+  const data = sidebarRows({
+    list: { ids, byId, projectionsBySession: {} }, directory,
+    workspaces: [{ workspaceId: 'p', title: '项目', sessionIds: ids }],
+    rowState: { pinnedSessionIds: [], archivedSessionIds: ['two'], archivedFilter: 'show' },
+  }, [])
+  assert.equal(data.projects.length, 1)
+  const index = await createIndex([...data.projects, ...data.sessions])
+  assert.deepEqual(index.search('Orchid').map(row => row.id).sort(), ['p', 'two'])
+  assert.equal(index.search('Orchid 同名')[0].archived, true)
 })

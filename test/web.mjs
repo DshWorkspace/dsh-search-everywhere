@@ -1,3 +1,4 @@
+import { checkAggregate } from './aggregate-web.mjs'
 import { checkLatency } from './latency-web.mjs'
 import { checkResults } from './results-web.mjs'
 import { checkSettings } from './settings-web.mjs'
@@ -80,6 +81,7 @@ try {
     const dir = join(home, 'profiles/web/dsh-codex')
     await mkdir(dir, { recursive: true })
     await writeFile(join(dir, 'acp-settings.json'), JSON.stringify({ revision: 1, agents: [
+      { id: 'fresh', name: 'Fresh Agent', command: process.execPath, args: [resolve('test/agent.mjs')] },
       { id: 'mock', name: 'Test Agent', command: process.execPath, args: [resolve('test/agent.mjs'), folder] },
     ] }))
   }
@@ -104,7 +106,7 @@ try {
   page.on('console', async msg => {
     if (msg.type() === 'error') {
       for (const arg of msg.args()) {
-        const detail = await arg.evaluate(e => e?.stack && [e.message, e.stack.slice(0, 700)]).catch(() => {})
+        const detail = await arg.evaluate(e => e?.stack && [e.message, e.stack.replace(/https?:\/\/[^ ]+?\?rev=[^:]+/g, 'bundle').slice(0, 1100)]).catch(() => {})
         if (detail) console.error(detail)
       }
     }
@@ -154,6 +156,7 @@ async function checkWorkflow() {
     await key('Enter')
     await dialog.waitFor({ state: 'detached' })
   }
+  if (process.env.AGGREGATE_ONLY) return checkAggregate(page, project)
   if (process.env.BENCH) return checkLatency(page, dialog, open, project)
   const main = page.locator('[data-slot="main"] [data-conversation-session]:visible')
   const editor = main.locator('[data-composer-input][contenteditable="true"]:visible')
@@ -328,6 +331,7 @@ async function checkWorkflow() {
   await page.getByRole('dialog').getByText('Search everywhere', { exact: true }).first().waitFor()
   await key('Escape')
   if (process.env.CODEX_PLUGIN) {
+    await checkAggregate(page, project)
     for (const mode of ['aggregate', 'codex', 'acp:mock']) {
       const next = new URL(page.url())
       next.searchParams.set('mode', mode)
@@ -366,15 +370,15 @@ async function checkWorkflow() {
         await page.getByText('Agents', { exact: true }).waitFor({ state: 'hidden' })
         await open()
         await input.pressSequentially('Palette history')
-        assert.equal(await selected.count(), 0)
+        await selected.filter({ hasText: 'Palette history' }).waitFor()
         await typeQuery(codexThreadId)
-        await dialog.getByText('No results', { exact: true }).waitFor()
+        await selected.filter({ hasText: 'Palette history' }).waitFor()
         await key('Escape')
         await choose('toggle left sidebar')
         await project('Beta').waitFor({ state: 'detached' })
         await open()
         await input.pressSequentially('Palette history')
-        assert.equal(await selected.count(), 0, '收起侧栏后也应保留来源筛选')
+        await selected.filter({ hasText: 'Palette history' }).waitFor()
         await key('Escape')
         await choose('toggle left sidebar')
       } else if (mode === 'codex') {

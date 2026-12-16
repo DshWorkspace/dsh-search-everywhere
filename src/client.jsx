@@ -1,3 +1,4 @@
+import { searchProviders } from './providers.js'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { Button, IconSearchOutlineRegular, modalSelector } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useSyncExternalStore } from 'react'
@@ -45,18 +46,21 @@ export function apply(ctx) {
   ctx.effect(() => ctx.locale.register(locale, labels))
   const t = ctx.locale.bind(locale)
   const { read: getSidebar, phase } = sidebar(ctx)
+  const providers = searchProviders()
+  ctx.provide('searchEverywhere', { register: providers.register })
   const panel = createSnapshotStore(null)
   const enabled = createSnapshotStore(true, { persist: { name: 'dsh.search-everywhere.double-shift' } })
   const recent = createSnapshotStore([])
   const used = createSnapshotStore([])
   const { selection } = ctx.uiWorkspace
   const actions = commands(ctx, getSidebar, recent)
-  const show = () => {
+  const show = category => {
     if (document.querySelector(modalSelector) || panel.getSnapshot()) return
     const target = document.activeElement
     const sessionId = selection.getSnapshot().sessionId
     const entries = actionRows(ctx, t, actions.commands, target)
-    panel.set({ sessionId, target, entries, getSidebar, phase, switchProject: actions.switchProject, recent: recent.getSnapshot() })
+    panel.set({ sessionId, target, entries, getSidebar, phase, providers, switchProject: actions.switchProject,
+      recent: recent.getSnapshot(), models: category === 'model', showModels: () => show('model') })
   }
   ctx.effect(() => {
     function selected() {

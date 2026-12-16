@@ -1,3 +1,4 @@
+import { applyTargetModel } from './models.js'
 import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import {
@@ -21,7 +22,7 @@ const canExpand = row => row?.kind === 'project' || row?.kind === 'session' || r
 
 /** 每一层独立保存查询和光标位置。返回时恢复原列表，不重新发起会话操作。 */
 export function Palette({ page, ctx, enabled, used, t, close }) {
-  const [view, setView] = useState(root)
+  const [view, setView] = useState(page.models ? { ...root, category: 'model' } : root)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const alive = useRef(false)
@@ -80,9 +81,13 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
     change({ ...root, category: key, query: view.query })
   }
   // 先完成原生弹窗的回焦，再把键盘交给目标页面。
-  function closeAndRun(row) {
+  async function closeAndRun(row) {
     flushSync(close)
-    row.run()
+    try {
+      await row.run(row.workspaceId)
+    } catch (error) {
+      ctx.contextMenus.notify(error.message || t('failed'), false)
+    }
   }
   function currentLevel(row) {
     // 触摸和点击可以直接选中另一行，返回时以实际打开的目标为准。
@@ -92,7 +97,7 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
     if (row.kind === 'settings') return closeAndRun(row)
     const next = { ...root, parent: currentLevel(row), title: row.label }
     if (row.kind === 'session') change({ ...next, target: row })
-    else if (row.items) change({ ...next, items: row.items })
+    else if (row.memberOf) change({ ...next, memberOf: row.memberOf })
     else {
       // 最近项目只带摘要，进入操作菜单后再取完整成员和树形展开状态。
       const directory = getDirectory()
@@ -105,16 +110,21 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
     if (row.available && !row.available()) return close()
     if (row.editor) return change({ ...root, parent: currentLevel(row), editor: row })
     if (row.choices) return change({ ...root, parent: currentLevel(row), title: row.label, items: row.choices() })
-    if (row.items || row.archived) return drill(row)
+    if (row.workspace && !row.workspaceId) {
+      return change({ ...root, parent: currentLevel(row), title: row.label, choose: row })
+    }
+    if (row.memberOf || row.archived) return drill(row)
     if (row.category) return change({ ...root, category: row.category })
     if (row.kind === 'model') {
       setSaving(true)
       try {
-        await row.run()
+        const target = await row.run(row.workspaceId)
+        if (target?.sessionId) await applyTargetModel(ctx, target, page, t)
         if (alive.current) close()
       } catch (e) {
         setSaving(false)
-        setError(e.message || t('failed'))
+        if (alive.current) setError(e.message || t('failed'))
+        else ctx.contextMenus.notify(e.message || t('failed'), false)
       }
       return
     }
@@ -191,6 +201,7 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
       </header>
       <div className={directory.content} id={prefix} role="tabpanel" aria-labelledby={view.parent ? undefined : prefix + view.category}>
         {error && <span role="alert" className={directory.error}>{error}</span>}
+        {view.category === 'model' && models.rows.length > 0 && models.error && <span role="alert" className={directory.error}>{models.error}</span>}
         {!results.length && <div className={directory.status}>{loading ? t('wait') : view.category === 'model' && !models.rows.length
           ? models.loading ? t('wait') : models.error || t('unavailable') : t('empty')}</div>}
         <Results {...{ ctx, t, prefix, data, view, results, at, scroll, run, drill, canExpand, home }} />

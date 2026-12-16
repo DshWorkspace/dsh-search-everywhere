@@ -65,6 +65,26 @@ export function useResultScroll(view, setView, at, results) {
     })
   }
 
+  // 分批到达的目录可能在高亮项前插入结果。仅在同一查询中按稳定身份恢复用户选择。
+  const previous = useRef()
+  useLayoutEffect(() => {
+    const last = previous.current
+    if (last && (last.category !== view.category || last.query !== view.query || last.parent !== view.parent)) {
+      previous.current = undefined
+    }
+    if (!count) return
+    if (previous.current && last.results !== results) {
+      const index = results.findIndex(row => row.id === last.row.id && row.kind === last.row.kind)
+      if (index >= 0 && index !== at) {
+        previous.current = { ...last, results }
+        virtual.scrollToIndex(index, { align: 'auto' })
+        highlight(index)
+        return
+      }
+    }
+    previous.current = { category: view.category, query: view.query, parent: view.parent, results, row: results[at] }
+  }, [view.category, view.query, view.parent, results, at])
+
   // 索引重建期间空列表会把 scrollTop 截到零。等有结果、占位恢复后再恢复半行位置。
   const populated = count > 0
   useLayoutEffect(() => {

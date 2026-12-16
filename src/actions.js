@@ -99,7 +99,7 @@ export function projectActions(t, data, project) {
   const { id } = project
   return [
     action(t, 'switchProject', project.run),
-    { ...action(t, 'browse'), items: data.sessions.filter(item => item.project === id) },
+    { ...action(t, 'browse'), memberOf: id },
     action(t, 'newHere', () => { data.expand(id, true); data.startSession(id) }),
     action(t, project.expanded ? 'hide' : 'show', () => data.expand(id, !project.expanded)),
   ]

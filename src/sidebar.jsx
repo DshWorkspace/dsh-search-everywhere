@@ -26,7 +26,8 @@ function observeList(Native, state, ctx) {
         projects: flat ? undefined : new Set(last.workspaces.map(row => row.workspaceId)),
       } : undefined
     }, [])
-    return createElement(Native, rows)
+    // 与工作区浏览器一样透传列表的返回结构，外层排序和归档插件需要读到原生分区。
+    return Native(rows)
   }
 }
 
@@ -65,11 +66,11 @@ function observeBrowser(Native, state, ctx) {
 }
 
 // 侧栏收成图标或正在进行原生搜索时没有 SessionTree，仍使用同一份视图和排序算法。
-function withoutTree(ctx, state, preview) {
+function withoutTree(ctx, state, preview, directory) {
   const list = ctx.sessions.list.getSnapshot()
   const { items, pinnedSessionIds, archivedSessionIds } = ctx.workspaces.list.getSnapshot()
-  const { groupExpansion, archivedFilter = 'default', sessionOrderByAccount, orderBy, groupBy } = state.view
-  const rowState = { pinnedSessionIds, archivedSessionIds, archivedFilter }
+  const { groupExpansion, archivedFilter = 'default', sessionOrderByAccount = {}, orderBy, groupBy } = state.view ?? {}
+  const rowState = { pinnedSessionIds, archivedSessionIds, archivedFilter: directory ? 'show' : archivedFilter }
   if (preview) return { list, rowState, groupExpansion, workspaces: items }
   const order = (ids, key) => orderBy === 'manual'
     ? reconcileManualOrder(ids, sessionOrderByAccount[key], list.byId, rowState) : orderByRecency(ids, list.byId)
@@ -103,20 +104,23 @@ export function sidebar(ctx) {
     sync()
     return () => { stop(); restore?.() }
   })
-  function read(recent) {
-    if (!state.browser) return
-    const rows = state.rows ?? withoutTree(ctx, state, recent)
+  function read(recent, directory) {
+    // 聚合搜索取完整控制器，保留当前页面的导航注入，避免绕过历史会话的打开流程。
+    const browser = state.browser ?? (directory && current?.inject())
+    if (!browser) return
+    const rows = !directory && state.rows ? state.rows : withoutTree(ctx, state, recent, directory)
     const workspaces = rows.workspaces ?? ctx.workspaces.list.getSnapshot().items
-    const source = { ...rows, workspaces, untitled: ctx.locale.bind('workspace')('session.untitled') }
-    const scope = state.rows ? undefined : state.scope
-    if (recent) return { ...recentSidebarRows(source, recent, scope), open: state.browser.open }
+    const source = { ...rows, workspaces, directory, untitled: ctx.locale.bind('workspace')('session.untitled') }
+    const scope = directory || state.rows ? undefined : state.scope
+    if (recent) return { ...recentSidebarRows(source, recent, scope), open: browser.open }
     // 只取渲染后的分组次序，成员仍取完整列表，避免「显示更多」截断结果。
     const order = Array.from(document.querySelectorAll('[data-row-key^="workspace:"]'), el => el.dataset.rowKey.slice(10))
     if (order.length) state.order = order
     const data = sidebarRows(source, state.order ?? [], scope)
-    const { actions, startSession, open, notifyArchivedNotOpenable } = state.browser
+    const { actions = current.store?.actions, startSession, open, notifyArchivedNotOpenable } = browser
     function expand(id, value) {
-      if (state.view.groupBy === 'flat') actions.setGroupBy('workspace')
+      if (!actions) return
+      if (state.view?.groupBy === 'flat') actions.setGroupBy('workspace')
       if (value) {
         for (let parent = data.parents.get(id); parent; parent = data.parents.get(parent)) {
           actions.setGroupExpanded(parent, true)

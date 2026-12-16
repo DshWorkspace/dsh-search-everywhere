@@ -1,6 +1,6 @@
 # DSH Search Everywhere
 
-在 DeepSeek Harness Web 里双击 **Shift**，直接搜索项目、会话、操作、设置和当前会话的模型。首页先显示最近项和常用操作，输入关键词即可搜索全部条目。支持中文、拼音首字母和英文。按 ↑ ↓ 选中，回车执行，→ 查看项目或会话的更多操作。长列表支持连续滚动，按 PageUp 或 PageDown 从当前位置翻一屏。
+在 DeepSeek Harness Web 里双击 **Shift**，直接搜索项目、会话、操作、设置和模型。首页先显示最近项和常用操作，输入关键词即可搜索全部条目。支持中文、拼音首字母和英文。按 ↑ ↓ 选中，回车执行，→ 查看项目或会话的更多操作。长列表支持连续滚动，按 PageUp 或 PageDown 从当前位置翻一屏。
 
 直接搜 `rename`、置顶、归档或复制 ID，可操作当前会话或项目。要操作其他目标，选中后按 → 再搜操作名。项目置顶需要 `dsh-workspace-order`，归档只影响单个会话。
 
@@ -11,3 +11,5 @@
 支持独立安装，也能与 `dsh-for-codex` 和 `dsh-workspace-order` 共用。已在 DSH Web `0.3.0-rc.2` 的 Chromium 和 Firefox 环境验证。
 
 [安装与使用](manual/安装指南.md)
+
+在新版 Codex 插件的聚合页，可搜索全部来源的项目与会话、按来源新建和跨来源选择模型。其他 Web 插件可通过[注册 API](docs/providers.md)提供操作和模型。

@@ -1,3 +1,4 @@
+import { observeContributions } from './providers.js'
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { menuActions } from './actions.js'
 import { activeModels, modelRows } from './models.js'
@@ -34,15 +35,28 @@ function useMenuActions(ctx, t, row, current) {
   return row ? rows : empty
 }
 
-function useModels(ctx, id) {
+const noContributions = { actions: empty, models: empty }
+
+function useContributions(providers, category, sessionId, workspaceId) {
+  const request = useMemo(() => ({ category, sessionId, workspaceId }), [category, sessionId, workspaceId])
+  const [state, setState] = useState()
+  useEffect(() => {
+    if (category && providers.length) {
+      return observeContributions(providers, request, rows => setState({ providers, request, rows }))
+    }
+  }, [request, providers])
+  return state?.request === request && state.providers === providers ? state.rows : noContributions
+}
+
+function useModels(ctx, id, source, extra) {
   const owner = useMemo(() => activeModels(ctx, id), [ctx, id])
   const directory = owner?.directory
   const state = useSyncExternalStore(directory?.subscribe ?? idle, directory?.getSnapshot ?? none)
   useEffect(() => { owner?.load() }, [owner])
   return useMemo(() => ({
-    rows: state ? modelRows(state, owner.select) : empty,
-    loading: state?.status === 'loading' || state?.status === 'selecting', error: state?.error,
-  }), [state, owner])
+    rows: [...(state ? modelRows(state, owner.select, source) : empty), ...extra.models],
+    loading: state?.status === 'loading' || state?.status === 'selecting' || extra.loading, error: state?.error || extra.error,
+  }), [state, owner, source, extra])
 }
 
 // 会话目录和模型目录在不同时间就绪。为同一批候选建一次索引，用户连续输入只改变查询词。
@@ -67,10 +81,10 @@ function useMatches(entries, query) {
 }
 
 /** 当前打开周期内的目录快照。只在需要完整成员时读取，首页不创建每个会话的操作闭包。 */
-function directoryFor(page) {
+function directoryFor(page, provider) {
   let full
   function read(recent) {
-    const data = page.getSidebar(recent)
+    const data = page.getSidebar(recent, provider)
     if (!data) return blank
     for (const row of data.sessions) row.run = () => row.archived ? data.notifyArchivedNotOpenable() : data.open(row.id)
     for (const row of data.projects) row.run = () => page.switchProject(directory(), row)
@@ -89,16 +103,28 @@ export function usePaletteSearch(ctx, page, view, used, t) {
   const all = !parent && category === 'all' && !home
   const browsing = !parent && (all || category === 'session' || category === 'project')
   const phase = useSyncExternalStore(page.phase.subscribe, page.phase.getSnapshot)
-  const source = useMemo(() => directoryFor(page), [page, phase])
+  const providers = useSyncExternalStore(page.providers.subscribe, page.providers.getSnapshot)
+  const directory = providers.find(provider => provider.directory)?.directory
+  // 首页仍只读最近项。跨来源目录按实际清单变化补齐，不能只等基座的 ready。
+  const observe = directory && (browsing || view.memberOf || view.choose || target || category === 'model' || category === 'action')
+  const sessions = useSyncExternalStore(observe ? ctx.sessions.list.subscribe : idle, observe ? ctx.sessions.list.getSnapshot : none)
+  const workspaces = useSyncExternalStore(observe ? ctx.workspaces.list.subscribe : idle, observe ? ctx.workspaces.list.getSnapshot : none)
+  const source = useMemo(() => directoryFor(page, directory), [page, phase, directory, sessions, workspaces])
   const [loaded, setLoaded] = useState(null)
   const data = loaded?.source === source ? loaded.data : null
   useEffect(() => {
-    if (!browsing || data || !phase) return
+    if (!browsing || data || (!phase && !directory)) return
     const timer = setTimeout(() => setLoaded({ source, data: source.directory() }), 0)
     return () => clearTimeout(timer)
-  }, [source, browsing, data, phase])
+  }, [source, browsing, data, phase, directory])
 
-  const models = useModels(ctx, all || category === 'model' ? page.sessionId : undefined)
+  let scope
+  if (view.choose) scope = parent.category
+  else if (target?.kind === 'project') scope = 'action'
+  else if (!parent && !home && ['all', 'action', 'model'].includes(category)) scope = category
+  const extra = useContributions(providers, scope, page.sessionId, target?.id ?? source.recent.project)
+  const modelId = all || category === 'model' ? page.sessionId : undefined
+  const models = useModels(ctx, modelId, modelId && directory?.sessionSource(modelId), extra)
   const settings = all || (!parent && category === 'settings')
   const preferences = useMemo(() => settings ? settingsRows(ctx, t) : empty, [settings, ctx, t])
   // 最近项投影已包含当前会话和所属项目。按 ID 查找，不能将上一条会话当成空白草稿的操作对象。
@@ -110,25 +136,34 @@ export function usePaletteSearch(ctx, page, view, used, t) {
   const projectMenu = useMenuActions(ctx, t, project, current)
   const entries = useMemo(() => {
     if (view.editor) return empty
-    if (target) return [...view.items ?? [], ...sessionMenu, ...projectMenu]
+    if (target) return [...view.items ?? [], ...sessionMenu, ...projectMenu, ...extra.actions]
+    if (view.choose) {
+      const rows = view.choose.kind === 'model' ? extra.models : extra.actions
+      const choice = rows.find(row => row.id === view.choose.id)
+      if (!choice) return empty
+      return source.directory().projects.map(project => ({
+        ...choice, id: project.id, workspaceId: project.id, label: project.label, detail: project.path, terms: project.terms,
+      }))
+    }
+    if (view.memberOf) return source.directory().sessions.filter(row => row.project === view.memberOf)
     if (view.items) return view.items
     if (home) {
       const { sessions, projects, current, project } = source.recent
       return initialRows([...sessions, ...projects, ...page.entries], current, project, page.recent, used.getSnapshot())
     }
-    const actions = [...page.entries, ...sessionMenu, ...projectMenu]
+    const actions = [...page.entries, ...sessionMenu, ...projectMenu, ...extra.actions]
     if (category === 'action') return actions
     if (category === 'settings') return preferences
     if (category === 'model') return models.rows
-    if (!data) return all && !phase ? [...actions, ...preferences, ...models.rows] : empty
+    if (!data) return all && !phase && !directory ? [...actions, ...preferences, ...models.rows] : empty
     if (category === 'project') return data.projects
     if (category === 'session') return data.sessions
     return [...data.projects, ...data.sessions, ...actions, ...preferences, ...models.rows]
-  }, [category, home, all, phase, target, sessionMenu, projectMenu, view.items, view.editor, source, data, models.rows, preferences, page, used])
+  }, [category, home, all, phase, target, sessionMenu, projectMenu, view.items, view.choose, view.memberOf, view.editor, directory, extra, source, data, models.rows, preferences, page, used])
   const matches = useMatches(entries, query)
   return {
     data: home || !data ? source.recent : data,
     directory: source.directory, models, home, results: matches ?? empty,
-    loading: (browsing && (!data || phase === 'pending')) || matches === null,
+    loading: (browsing && (!data || phase === 'pending')) || matches === null || (!entries.length && extra.loading),
   }
 }

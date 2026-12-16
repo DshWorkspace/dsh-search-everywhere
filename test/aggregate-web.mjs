@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict'
+import { codexThreadId } from './codex.mjs'
+
+/** 模拟原生控制器先就绪。等待真实结果和输入栏回读，不依赖服务器返回速度。 */
+export async function checkAggregate(page, project) {
+  const dialog = page.getByRole('dialog', { name: 'Search everywhere' })
+  const open = () => page.getByRole('button', { name: 'Search everywhere', exact: true }).click()
+  const input = dialog.getByRole('searchbox')
+  const option = text => dialog.getByRole('option').filter({ hasText: text })
+  const main = page.locator('[data-slot="main"] [data-conversation-session]:visible')
+  const key = name => page.keyboard.press(name)
+  const next = new URL(page.url())
+  next.searchParams.set('mode', 'aggregate')
+  const gate = Promise.withResolvers()
+  const catalog = '**/api/codex/catalog*'
+  await page.route(catalog, async route => { await gate.promise; await route.continue() })
+  const pin = project('Beta').locator('button[aria-pressed]')
+  if (process.env.ORDER_PLUGIN) {
+    await project('Beta').hover()
+    await pin.click()
+    await page.getByRole('button', { name: 'View options', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Manual', exact: true }).last().click()
+    assert.equal(await pin.getAttribute('aria-pressed'), 'true')
+  }
+  await page.goto(next.href)
+  await project('Alpha').waitFor()
+  if (process.env.ORDER_PLUGIN) {
+    await project('Beta').locator('button[aria-pressed="true"]').waitFor()
+    await pin.click()
+    await page.getByRole('button', { name: 'View options', exact: true }).click()
+    const manual = page.getByRole('menuitem', { name: 'Manual', exact: true }).last()
+    await manual.locator('[data-icon="dsw-icon-check-outline-regular"]').waitFor()
+    await page.getByRole('menuitem', { name: 'Last updated', exact: true }).last().click()
+  }
+  try {
+    await page.getByRole('button', { name: 'Search everywhere', exact: true }).click()
+    await input.fill(codexThreadId)
+    await dialog.getByText('No results').waitFor()
+    gate.resolve()
+    await option('Palette history').waitFor({ timeout: 15000 })
+    await key('Enter')
+    await main.getByText('local-one', { exact: true }).first().waitFor()
+  } finally {
+    gate.resolve()
+    await page.unroute(catalog)
+  }
+
+  async function choose(query) {
+    await open()
+    await input.fill(query)
+    await option(query).first().click()
+    await dialog.waitFor({ state: 'hidden' })
+  }
+  await open()
+  await input.fill('Retired example')
+  await option('Retired example').getByText('Archived', { exact: true }).waitFor()
+  await key('Escape')
+  await choose('Agent history')
+  await main.getByText(/Agent One/).first().waitFor()
+  await choose('local-two')
+  await main.getByText('local-two', { exact: true }).first().waitFor()
+  const draft = await main.getAttribute('data-conversation-session')
+  const editor = main.locator('[data-composer-input][contenteditable="true"]:visible')
+  await editor.pressSequentially('Keep draft')
+  await choose('Agent Two')
+  await main.getByText(/Agent Two/).first().waitFor()
+  assert.equal(await editor.innerText().then(value => value.trim()), '')
+  await choose('local-three')
+  await main.getByText('local-three', { exact: true }).first().waitFor()
+  assert.equal(await main.getAttribute('data-conversation-session'), draft)
+  assert.equal(await editor.innerText(), 'Keep draft')
+  await choose('DeepSeek-V4-Pro')
+  await main.getByText('DeepSeek-V4-Pro', { exact: true }).first().waitFor()
+
+  await open()
+  await input.fill('Start with Fresh Agent')
+  await option('Start with Fresh Agent').click()
+  await option('Fresh Two').click()
+  await main.getByText(/Fresh Two/).first().waitFor()
+
+  await open()
+  await dialog.getByRole('tab', { name: 'Projects' }).click()
+  await input.fill('Folder 72')
+  await option('Folder 72').first().waitFor()
+  await key('ArrowRight')
+  await dialog.getByText('New session with Codex', { exact: true }).click()
+  await main.getByText('local-one', { exact: true }).first().waitFor()
+  assert.match(await main.innerText(), /Folder 72/)
+  await choose('New session with DeepSeek')
+  await main.getByText(/DeepSeek-V4/).first().waitFor()
+  assert.match(await main.innerText(), /Folder 72/)
+}

@@ -1,0 +1,57 @@
+import {
+  currentRowSessionId, sessionMemberIds, deriveFlat, deriveGroups, owningGroupKey, owningParentFolder,
+} from '@deepseek-ai/dsh-client-ui-workspace/src/client/tree.ts'
+
+/** 只把可导航的相邻目标交给调用方。无选择时从对应端点进入。 */
+export function adjacent(rows, current, delta) {
+  const at = rows.findIndex(row => row.id === current)
+  const next = at < 0 ? rows.at(delta > 0 ? 0 : -1) : rows[(at + delta + rows.length) % rows.length]
+  return next?.id === current ? undefined : next
+}
+
+/** 读取原生树完成手动排序与来源筛选后的数据。只在投影中展开所有组，不改写侧栏。 */
+export function sidebarRows(source, order, scope) {
+  const { list, rowState, workspaces, sessionIds, ungroupedSessionIds, nestWorkspaces, groupExpansion = {} } = source
+  const current = currentRowSessionId(list)
+  const activeGroup = owningGroupKey(workspaces, current)
+  const ranks = new Map(order.map((id, index) => [id, index]))
+  const statuses = new Map()
+  const paths = new Map(workspaces.map(row => [row.path, row.workspaceId]))
+  const parents = new Map()
+  if (nestWorkspaces) {
+    const folders = [...paths.keys()]
+    for (const row of workspaces) {
+      const parent = owningParentFolder(row.path, folders)
+      if (parent) parents.set(row.workspaceId, paths.get(parent))
+    }
+  }
+  const branches = new Set(parents.values())
+  const groups = deriveGroups(list, workspaces, rowState, statuses, {
+    expandedGroups: [...workspaces.map(row => row.workspaceId), ''], ungroupedOrder: ungroupedSessionIds,
+  })
+  const available = new Set(workspaces.filter(row => !row.preview).map(row => row.workspaceId))
+  const projects = groups.filter(group => available.has(group.key)
+    && (!scope?.projects || scope.projects.has(group.key))).map(group => ({
+    id: group.key, label: group.label, path: group.cwd, kind: 'project',
+    expanded: groupExpansion[group.key] ?? branches.has(group.key),
+  })).sort((a, b) => (ranks.get(a.id) ?? Infinity) - (ranks.get(b.id) ?? Infinity))
+  const owners = new Map()
+  const members = new Map()
+  for (const group of groups) {
+    members.set(group.key, group.sessions)
+    for (const row of group.sessions) owners.set(row.id, group)
+  }
+  const rows = sessionIds ? deriveFlat(list, sessionIds, rowState, statuses)
+    : [...projects, { id: '' }].flatMap(row => members.get(row.id) ?? [])
+  const sessions = rows.filter(row => !row.blank && (!scope || scope.sessions.has(row.id))).map(row => ({
+    id: row.id, kind: 'session', label: row.title || list.byId[row.id].displayTitle || row.id,
+    detail: owners.get(row.id)?.label, project: owners.get(row.id)?.key, path: row.cwd,
+    archived: row.archived, updatedAt: row.updatedAt,
+  }))
+  const project = projects.some(row => row.id === activeGroup) ? activeGroup : undefined
+  if (sessionIds && (scope || sessionIds.length !== sessionMemberIds(list).length)) {
+    const visible = new Set(sessions.map(row => row.project))
+    return { current, project, parents, projects: projects.filter(row => visible.has(row.id)), sessions }
+  }
+  return { current, project, parents, projects, sessions }
+}

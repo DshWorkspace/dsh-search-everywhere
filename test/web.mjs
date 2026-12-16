@@ -1,0 +1,320 @@
+import assert from 'node:assert/strict'
+import { execFile, spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { join, resolve } from 'node:path'
+import { createInterface } from 'node:readline'
+import { promisify } from 'node:util'
+import { chromium, firefox } from 'playwright-core'
+import { codexFixture } from './codex.mjs'
+import pkg from '../package.json' with { type: 'json' }
+
+const runtime = resolve('.runtime')
+await mkdir(runtime, { recursive: true })
+const home = await mkdtemp(join(runtime, 'web-'))
+process.env.TMPDIR = runtime
+const dsh = process.env.DSH_BIN ?? 'dsh'
+const errors = []
+// 使用隔离的 DSH 和本地假模型，长回复制造足够的真实滚动距离。
+const server = createServer(async (req, res) => {
+  const body = []
+  for await (const piece of req) body.push(piece)
+  const { stream } = JSON.parse(Buffer.concat(body).toString() || '{}')
+  const message = { id: randomUUID(), type: 'message', role: 'assistant', model: 'deepseek-v4-flash',
+    usage: { input_tokens: 1, output_tokens: 2 } }
+  if (!stream) return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+    ...message, content: [{ type: 'text', text: 'Keyboard fixture' }], stop_reason: 'end_turn',
+  }))
+  const text = Array.from({ length: 95 }, (_, i) => 'Paragraph ' + i).join('\n\n')
+  const events = [
+    { type: 'message_start', message: { ...message, content: [] } },
+    { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } },
+    { type: 'content_block_stop', index: 0 },
+    { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: message.usage },
+    { type: 'message_stop' },
+  ]
+  res.writeHead(200, { 'content-type': 'text/event-stream' }).end(
+    events.map(event => 'event: ' + event.type + '\ndata: ' + JSON.stringify(event) + '\n\n').join(''))
+})
+
+let child, browser, page, exit, closeCodex
+try {
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const env = { ...process.env, DSH_HOME: home, HOME: home, XDG_CACHE_HOME: join(home, 'cache'),
+    DEEPSEEK_BASE_URL: 'http://127.0.0.1:' + server.address().port, DEEPSEEK_API_KEY: 'fixture' }
+  const workspaces = {}
+  const createdAt = new Date().toISOString()
+  for (const title of ['Alpha', 'Beta', '测试项目', ...Array.from({ length: 12 }, (_,i) => 'Folder ' + i)]) {
+    const path = join(home, title)
+    await mkdir(path)
+    workspaces[randomUUID()] = { title, path, sessionIds: [], createdAt, updatedAt: createdAt }
+  }
+  const workspaceIds = Object.keys(workspaces)
+  await mkdir(join(home, 'storages'))
+  await writeFile(join(home, 'storages/workspace.json'), JSON.stringify({
+    unit: { name: 'workspace', version: 2 },
+    global: { initialized: true, workspaceIds, defaultWorkspaceId: workspaceIds[0], pinnedSessionIds: [], archivedSessionIds: [] },
+    tables: { workspaces },
+  }))
+  const packages = [resolve('artifacts', pkg.name + '-' + pkg.version + '.tgz')]
+  if (process.env.ORDER_PLUGIN) packages.push(resolve(process.env.ORDER_PLUGIN))
+  if (process.env.CODEX_PLUGIN) {
+    packages.push(resolve(process.env.CODEX_PLUGIN))
+    closeCodex = await codexFixture(home, env)
+  }
+  if (process.env.REVERSE) packages.reverse()
+  await promisify(execFile)(dsh, ['plugin', '--profile', 'web', 'add', ...packages,
+    '--store-dir', join(home, 'pnpm-store')], { env: { ...env, TMPDIR: home }, cwd: home, timeout: 120000 })
+  if (process.env.CODEX_PLUGIN) {
+    const folder = join(home, 'AgentOnly')
+    await mkdir(folder)
+    const dir = join(home, 'profiles/web/dsh-codex')
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'acp-settings.json'), JSON.stringify({ revision: 1, agents: [
+      { id: 'mock', name: 'Test Agent', command: process.execPath, args: [resolve('test/agent.mjs'), folder] },
+    ] }))
+  }
+  child = spawn(dsh, ['web', '--no-open', '--host', '127.0.0.1', '--port', '0'],
+    { env: { ...env, TMPDIR: home }, cwd: home, stdio: ['ignore', 'pipe', 'inherit'] })
+  exit = once(child, 'close')
+  let url
+  for await (const line of createInterface({ input: child.stdout, signal: AbortSignal.timeout(30000) })) {
+    if (line.startsWith('dsh web: ')) { url = line.slice(9); break }
+  }
+  assert.ok(url)
+  browser = process.env.FIREFOX_BIN
+    ? await firefox.launch({ executablePath: process.env.FIREFOX_BIN, env })
+    : await chromium.launch({ executablePath: process.env.CHROMIUM_BIN, env })
+  page = await browser.newPage({ viewport: { width: 1400, height: 900 }, locale: 'en-US' })
+  page.setDefaultTimeout(6000)
+  page.on('pageerror', e => errors.push(e.message))
+  page.on('console', async msg => {
+    if (msg.type() === 'error') {
+      for (const arg of msg.args()) {
+        const detail = await arg.evaluate(e => e?.stack && [e.message, e.stack.slice(0, 700)]).catch(() => {})
+        if (detail) console.error(detail)
+      }
+    }
+    if (msg.type() === 'error' && !msg.text().startsWith('Failed to load resource:')) errors.push(msg.text())
+  })
+  await page.route('**/*', route => new URL(route.request().url()).origin === new URL(url).origin ? route.continue() : route.abort())
+  if (process.env.WINDOWS) await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'Win32' }))
+  await page.goto(url)
+  const button = name => page.getByRole('button', { name, exact: true })
+  await button('Continue').waitFor()
+  await page.keyboard.press('Shift')
+  await page.keyboard.press('Shift')
+  assert.equal(await page.getByRole('searchbox').count(), 0)
+  await button('Continue').click()
+  const project = label => page.locator('[data-row-key^="workspace:"]').filter({ has: page.getByText(label, { exact: true }) })
+  await project('Beta').waitFor()
+  const dialog = page.getByRole('dialog', { name: 'Search everywhere' })
+  const input = dialog.getByRole('searchbox')
+  const selected = dialog.locator('[aria-current="page"]')
+  const key = name => page.keyboard.press(name)
+  async function open() {
+    await key('Shift')
+    await key('Shift')
+    await input.waitFor()
+    assert.equal(await input.evaluate(el => el === document.activeElement ? 'input' : document.activeElement?.outerHTML.slice(0, 200)), 'input')
+  }
+  async function choose(query) {
+    await open()
+    await input.pressSequentially(query)
+    await selected.waitFor()
+    await key('Enter')
+    await dialog.waitFor({ state: 'detached' })
+  }
+  const main = page.locator('[data-slot="main"] [data-conversation-session]:visible')
+  const editor = main.locator('[data-composer-input][contenteditable="true"]:visible')
+  await editor.click()
+  const reserved = await page.evaluate(() => {
+    const claimed = []
+    for (const key of ['k', 'l', 't', 'p', 'n', 'f', 'w', '1', 'Tab']) {
+      const code = key === 'Tab' ? key : key === '1' ? 'Digit1' : 'Key' + key.toUpperCase()
+      const e = new KeyboardEvent('keydown', { code, key, ctrlKey: true, bubbles: true, cancelable: true })
+      if (!document.body.dispatchEvent(e)) claimed.push(key)
+    }
+    return claimed
+  })
+  assert.deepEqual(reserved, [])
+  await key(process.env.WINDOWS ? 'Control+Alt+s' : 'Control+Shift+Comma')
+  await input.waitFor()
+  await input.pressSequentially('Beta')
+  await input.dispatchEvent('compositionstart')
+  await page.keyboard.down('Enter')
+  await input.dispatchEvent('compositionend')
+  await page.keyboard.up('Enter')
+  assert.equal(await dialog.isVisible(), true)
+  await dialog.getByRole('switch').click()
+  await key('Escape')
+  await dialog.waitFor({ state: 'detached' })
+  await key('Shift')
+  await key('Shift')
+  assert.equal(await dialog.count(), 0)
+  await button('Search everywhere').click()
+  await dialog.getByRole('switch').click()
+  await key('Escape')
+  await editor.click()
+  await key('Shift+A')
+  await key('Shift')
+  assert.equal(await dialog.count(), 0)
+  await key('Backspace')
+  await editor.pressSequentially('Draft text')
+  await open()
+  // 输入栏在解锁时会尝试重新聚焦编辑器。搜索处于最上层时键盘仍应留在查询框。
+  await editor.evaluate(el => el.focus({ preventScroll: true }))
+  assert.equal(await input.evaluate(el => el === document.activeElement), true, '后台输入栏不能抢走搜索焦点')
+  if (process.env.SNAPSHOT) {
+    await dialog.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
+    await dialog.screenshot({ path: join(runtime, 'panel.png') })
+  }
+  await key('Escape')
+  assert.equal(await editor.evaluate(el => el === document.activeElement), true)
+  assert.equal(await editor.innerText(), 'Draft text')
+  await button('Search everywhere').click()
+  await input.waitFor()
+  await key('Escape')
+  await open()
+  await input.pressSequentially('csxm')
+  assert.match(await selected.innerText(), /测试项目/)
+  await key('Tab')
+  assert.match(await selected.innerText(), /测试项目/)
+  await key('ArrowRight')
+  await dialog.getByText('New session here').waitFor()
+  await key('Escape')
+  assert.equal(await input.inputValue(), 'csxm')
+  await key('Escape')
+  await dialog.waitFor({ state: 'detached' })
+  await choose('expand all projects')
+  await page.waitForFunction(() => !document.querySelector('[data-row-key^="workspace:"][aria-expanded="false"]'))
+  await choose('collapse all projects')
+  await page.waitForFunction(() => !document.querySelector('[data-row-key^="workspace:"][aria-expanded="true"]'))
+  await open()
+  await key('Shift+Tab')
+  await selected.waitFor()
+  const activeModel = main.locator('[data-slot="conversation.input.model"] button[aria-haspopup="menu"]')
+  const original = await activeModel.innerText()
+  await key('ArrowDown')
+  await key('Enter')
+  await dialog.waitFor({ state: 'detached' })
+  assert.notEqual(await activeModel.innerText(), original)
+  assert.equal(await editor.innerText(), 'Draft text')
+  await choose('focus message input')
+  assert.equal(await editor.evaluate(el => el === document.activeElement), true)
+  await button('Send message').click()
+  await main.getByText('Paragraph 94', { exact: true }).waitFor()
+  const history = main.locator('[data-conversation-scroll]')
+  await choose('page up')
+  assert.equal(await history.evaluate(el => el === document.activeElement && el.scrollTop + el.clientHeight < el.scrollHeight - 100), true)
+  await choose('scroll to bottom')
+  assert.equal(await history.evaluate(el => el.scrollTop + el.clientHeight >= el.scrollHeight - 2), true)
+  await editor.pressSequentially('Second turn')
+  await button('Send message').click()
+  await main.getByText('Paragraph 94', { exact: true }).nth(1).waitFor()
+  await choose('previous turn')
+  const secondTurn = await history.evaluate(el => el.scrollTop)
+  await choose('previous turn')
+  assert.ok(await history.evaluate(el => el.scrollTop) < secondTurn)
+  await choose('next turn')
+  assert.ok(Math.abs(await history.evaluate(el => el.scrollTop) - secondTurn) < 3)
+  const first = await main.getAttribute('data-conversation-session')
+  await choose('Beta')
+  await page.waitForFunction(id => [...document.querySelectorAll('[data-slot="main"] [data-conversation-session]')].some(el =>
+    el.getClientRects().length && el.dataset.conversationSession !== id), first)
+  await editor.pressSequentially('Another project')
+  await button('Send message').click()
+  await main.getByText('Paragraph 94', { exact: true }).waitFor()
+  await open()
+  assert.match(await selected.innerText(), /Alpha/)
+  await key('ArrowRight')
+  await dialog.getByText('Pin session').waitFor()
+  await key('ArrowLeft')
+  await key('Enter')
+  await page.waitForFunction(id => document.querySelector('[data-slot="main"] [data-conversation-session]')?.dataset.conversationSession === id, first)
+  await choose('next project')
+  await page.waitForFunction(id => document.querySelector('[data-slot="main"] [data-conversation-session]')?.dataset.conversationSession !== id, first)
+  await choose('Alpha')
+  await page.waitForFunction(id => document.querySelector('[data-slot="main"] [data-conversation-session]')?.dataset.conversationSession === id, first)
+  await choose('keyboard shortcuts')
+  await page.getByRole('dialog').getByText('Search everywhere', { exact: true }).first().waitFor()
+  await key('Escape')
+  if (process.env.CODEX_PLUGIN) {
+    for (const mode of ['aggregate', 'codex', 'acp:mock']) {
+      const next = new URL(page.url())
+      next.searchParams.set('mode', mode)
+      await page.goto(next.href)
+      await project(mode === 'acp:mock' ? 'AgentOnly' : 'CodexOnly').waitFor({ timeout: 15000 })
+      assert.equal(await page.evaluate(() => globalThis.__DSH_CODEX_WEB_MODE__.mode), mode)
+      await button('Search everywhere').click()
+      const title = mode === 'acp:mock' ? 'Agent history' : 'Palette history'
+      await input.pressSequentially(title)
+      assert.ok((await selected.innerText()).includes(title))
+      await input.selectText()
+      await input.pressSequentially('Beta')
+      assert.equal(await selected.count(), mode === 'aggregate' ? 1 : 0)
+      await key('Escape')
+      if (mode === 'aggregate') {
+        await button('View options').click()
+        await page.getByText('Codex', { exact: true }).last().click()
+        await project('CodexOnly').waitFor({ state: 'detached' })
+        await key('Escape')
+        await page.getByText('Agents', { exact: true }).waitFor({ state: 'hidden' })
+        await open()
+        await input.pressSequentially('Palette history')
+        assert.equal(await selected.count(), 0)
+        await key('Escape')
+        await choose('toggle left sidebar')
+        await project('Beta').waitFor({ state: 'detached' })
+        await open()
+        await input.pressSequentially('Palette history')
+        assert.equal(await selected.count(), 0, '收起侧栏后也应保留来源筛选')
+        await key('Escape')
+        await choose('toggle left sidebar')
+      } else if (mode === 'codex') {
+        await open()
+        await input.pressSequentially('CodexOnly')
+        await key('ArrowRight')
+        await dialog.getByText('New session here').click()
+        await main.getByText('local-one', { exact: true }).first().waitFor()
+        await choose('local-two')
+        await main.getByText('local-two', { exact: true }).first().waitFor()
+      } else {
+        await choose(title)
+        await main.getByText(/Agent One/).first().waitFor()
+        await choose('Agent Two')
+        await main.getByText(/Agent Two/).first().waitFor()
+      }
+    }
+  }
+  if (!process.env.CODEX_PLUGIN) {
+    await button('Plugins').click()
+    const toggle = page.locator('[data-plugin-package="' + pkg.name + '"]').getByRole('switch')
+    await toggle.click()
+    await button('Search everywhere').waitFor({ state: 'detached' })
+    await key('Shift')
+    await key('Shift')
+    assert.equal(await dialog.count(), 0)
+    await toggle.click()
+    await button('Search everywhere').click()
+    await input.waitFor()
+    await key('Escape')
+  }
+  assert.deepEqual(errors, [])
+  console.log('通过 DSH Web 键盘验收')
+} catch (error) {
+  console.error(errors, (await page?.locator('body').innerText({ timeout: 1000 }).catch(() => ''))?.slice(-800))
+  throw error
+} finally {
+  await browser?.close()
+  if (child?.exitCode === null) child.kill()
+  await exit
+  closeCodex?.()
+  server.closeAllConnections()
+  server.close()
+  await rm(home, { recursive: true, force: true })
+}

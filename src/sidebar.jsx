@@ -1,0 +1,119 @@
+import { cloneElement, createElement, isValidElement, useLayoutEffect } from 'react'
+import { orderByRecency, reconcileManualOrder, sessionMemberIds } from '@deepseek-ai/dsh-client-ui-workspace/src/client/tree.ts'
+import { sidebarRows } from './navigation.js'
+
+const slot = 'sidebar.workspaces'
+
+// 关闭侧栏或打开原生搜索会卸载列表。只在卸载时保留筛选后的 ID，
+// 避免把隐藏来源重新列出，也避免在流式更新时遍历整个目录。
+function observeList(Native, state, ctx) {
+  return function ObserveRows(rows) {
+    useLayoutEffect(() => {
+      state.rows = rows
+      // 卸载时同一批服务可能已被释放，只在活动视图中读取所属清单。
+      state.filtered = !rows.sessionIds && (rows.list.ids.length !== ctx.sessions.list.getSnapshot().ids.length
+        || rows.workspaces.length !== ctx.workspaces.list.getSnapshot().items.length)
+    }, [rows])
+    useLayoutEffect(() => () => {
+      const last = state.rows
+      if (!last) return
+      state.rows = undefined
+      const flat = last.sessionIds
+      const filtered = flat ? flat.length !== sessionMemberIds(last.list).length : state.filtered
+      state.scope = filtered ? {
+        sessions: new Set(flat ?? last.list.ids),
+        projects: flat ? undefined : new Set(last.workspaces.map(row => row.workspaceId)),
+      } : undefined
+    }, [])
+    return createElement(Native, rows)
+  }
+}
+
+/** 从原生浏览器的最终列表取得已筛选的会话和工作区。保留原有属性，让其他插件继续筛选和排序。 */
+function observeBrowser(Native, state, ctx) {
+  const wrappers = new WeakMap()
+  function visit(node) {
+    if (Array.isArray(node)) return node.map(visit)
+    if (!isValidElement(node)) return node
+    const { type, props, key } = node
+    if (typeof type === 'function') {
+      const list = props.rowState && props.list && props.setSessionOrder
+      const browser = props.useSessions && props.useWorkspaces && props.useStore
+      if (list || browser) {
+        if (!wrappers.has(type)) {
+          wrappers.set(type, list ? observeList(type, state, ctx) : observeBrowser(type, state, ctx))
+        }
+        return createElement(wrappers.get(type), { ...props, key })
+      }
+    }
+    const children = visit(props.children)
+    return children === props.children ? node : cloneElement(node, {}, children)
+  }
+  return function SearchBrowser(props) {
+    const view = props.useStore(value => value)
+    useLayoutEffect(() => {
+      state.browser = props
+      state.view = view
+    }, [props, view])
+    return visit(Native(props))
+  }
+}
+
+// 侧栏收成图标或正在进行原生搜索时没有 SessionTree，仍使用同一份视图和排序算法。
+function withoutTree(ctx, state) {
+  const list = ctx.sessions.list.getSnapshot()
+  const { items, pinnedSessionIds, archivedSessionIds } = ctx.workspaces.list.getSnapshot()
+  const { groupExpansion, archivedFilter = 'default', sessionOrderByAccount, orderBy, groupBy } = state.view
+  const rowState = { pinnedSessionIds, archivedSessionIds, archivedFilter }
+  const order = (ids, key) => orderBy === 'manual'
+    ? reconcileManualOrder(ids, sessionOrderByAccount[key], list.byId, rowState) : orderByRecency(ids, list.byId)
+  const workspaces = items.map(row => ({ ...row, sessionIds: order(row.sessionIds, row.workspaceId) }))
+  return { list, rowState, groupExpansion, workspaces, nestWorkspaces: groupBy === 'workspace-tree',
+    ungroupedSessionIds: sessionOrderByAccount[''],
+    sessionIds: groupBy === 'flat' ? order(sessionMemberIds(list), '__flat_session_order__') : undefined }
+}
+
+/** 注册期没有侧栏时等原生入口就绪；卸载不覆盖其他插件后来设置的组件。 */
+export function sidebar(ctx) {
+  let current, restore
+  const state = {}
+  function sync() {
+    const entry = ctx.slots.entries(slot).find(item => item.locale === 'workspace')
+    if (current === entry) return
+    restore?.()
+    current = entry
+    const Native = entry?.component
+    if (!Native) return
+    const Browser = observeBrowser(Native, state, ctx)
+    entry.component = Browser
+    restore = () => {
+      if (entry.component === Browser) entry.component = Native
+      state.browser = state.view = state.rows = state.scope = undefined
+    }
+  }
+  ctx.effect(() => {
+    const stop = ctx.slots.subscribe(slot, sync)
+    sync()
+    return () => { stop(); restore?.() }
+  })
+  return () => {
+    if (!state.browser) return
+    const rows = state.rows ?? withoutTree(ctx, state)
+    const workspaces = rows.workspaces ?? ctx.workspaces.list.getSnapshot().items
+    // 只取渲染后的分组次序，成员仍取完整列表，避免「显示更多」截断结果。
+    const order = Array.from(document.querySelectorAll('[data-row-key^="workspace:"]'), el => el.dataset.rowKey.slice(10))
+    if (order.length) state.order = order
+    const data = sidebarRows({ ...rows, workspaces }, state.order ?? [], state.rows ? undefined : state.scope)
+    const { actions, startSession, open, notifyArchivedNotOpenable } = state.browser
+    function expand(id, value) {
+      if (state.view.groupBy === 'flat') actions.setGroupBy('workspace')
+      if (value) {
+        for (let parent = data.parents.get(id); parent; parent = data.parents.get(parent)) {
+          actions.setGroupExpanded(parent, true)
+        }
+      }
+      actions.setGroupExpanded(id, value)
+    }
+    return { ...data, expand, startSession, open, notifyArchivedNotOpenable }
+  }
+}

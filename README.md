@@ -1,0 +1,7 @@
+# DSH Search Everywhere
+
+在 DeepSeek Harness Web 里双击 **Shift**，直接搜索项目、会话、操作和当前会话的模型。支持中文、拼音首字母和英文。按 ↑ ↓ 选中，回车执行，→ 查看项目或会话的更多操作。
+
+支持独立安装，也能与 `dsh-for-codex` 和 `dsh-workspace-order` 共用。已在 DSH Web `0.3.0-rc.2` 的 Chromium 和 Firefox 环境验证。
+
+[安装与使用](manual/安装指南.md)

@@ -6,6 +6,8 @@ import { shiftGesture } from '../src/keyboard.js'
 import { recentSidebarRows, sidebarRows, adjacent } from '../src/navigation.js'
 import { settingsRows } from '../src/settings.js'
 import { modelRows } from '../src/models.js'
+import { menuActions } from '../src/actions.js'
+import { labels } from '../src/labels.js'
 
 test('标题、路径、拼音首字母和多词跨字段搜索，相关结果先于项目命中', async () => {
   const items = [
@@ -147,6 +149,41 @@ test('最近访问的会话归档后不能成为无查询时的回车目标', ()
   const archived = { id: 'hidden', kind: 'session', archived: true }
   const active = { id: 'seen', kind: 'session' }
   assert.deepEqual(initialRows([archived, active], 'now', 'x', ['hidden', 'seen']), [active])
+})
+
+test('同名项目与会话按目标和原生权限区分，切换菜单状态后使用当前可执行的命令', async () => {
+  const selected = []
+  const rename = { id: 'session.rename/rename', label: 'Rename' }
+  const mark = { id: 'session.read-state/mark', label: 'Mark as unread', icon: { key: 'workspace.markUnread' } }
+  const actions = {
+    session: [rename, mark, { id: 'session.fork/fork', label: 'Fork session', disabled: true }],
+    workspace: [
+      { id: 'workspace.rename/rename', label: 'Rename' },
+      { id: 'workspace.archiveAllSessions/archiveAllSessions', label: 'Archive all sessions' },
+      { id: 'workspace.delete/delete', label: 'Delete workspace' },
+    ],
+  }
+  const ctx = { contextMenus: { resolve: ({ kind, value }) => ({
+    source: { getSnapshot: () => actions[kind] },
+    select: id => selected.push([value.workspaceId ?? value.sessionId, id]),
+  }) } }
+  const t = key => labels.zh[key]
+  const project = { id: 'p', kind: 'project', label: '示例', path: '/home/projects' }
+  const session = { id: 's', kind: 'session', label: '示例', title: '示例' }
+  const projectMenu = menuActions(ctx, t, project, true)
+  const sessionMenu = menuActions(ctx, t, session, true)
+  const rows = [...sessionMenu.rows(), ...projectMenu.rows()]
+  const index = await createIndex(rows)
+  assert.deepEqual(index.search('rename').map(row => row.label), ['重命名当前会话', '重命名当前项目'])
+  assert.deepEqual(index.search('示例'), [], '仅搜标题不应带出同名对象的操作')
+  assert.deepEqual(index.search('fork'), [])
+  assert.deepEqual(menuActions(ctx, t, project, false).rows().map(row => row.label), ['Rename'])
+  index.search('重命名工作区')[0].select()
+  index.search('改名会话')[0].select()
+  index.search('标记未读')[0].select()
+  actions.session = [{ ...mark, label: 'Mark as read', icon: { key: 'workspace.markRead' } }]
+  assert.deepEqual(sessionMenu.rows().map(row => row.label), ['将当前会话标为已读'])
+  assert.deepEqual(selected, [['p', 'workspace.rename/rename'], ['s', 'session.rename/rename'], ['s', 'session.read-state/mark']])
 })
 
 test('同名页面由真实注册 ID 区分，卸载后旧结果不能误开另一个页面', () => {

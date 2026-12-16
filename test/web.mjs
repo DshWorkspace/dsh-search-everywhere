@@ -1,6 +1,7 @@
 import { checkLatency } from './latency-web.mjs'
 import { checkResults } from './results-web.mjs'
 import { checkSettings } from './settings-web.mjs'
+import { checkActions } from './actions-web.mjs'
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -16,7 +17,8 @@ import pkg from '../package.json' with { type: 'json' }
 
 const runtime = resolve('.runtime')
 await mkdir(runtime, { recursive: true })
-const home = await mkdtemp(join(runtime, 'web-'))
+// 路径也能匹配「Folder 0」的数字。输入最后一位后列表会重排，命中数不变。
+const home = await mkdtemp(join(runtime, 'web-0-'))
 process.env.TMPDIR = runtime
 const dsh = process.env.DSH_BIN ?? 'dsh'
 const errors = []
@@ -235,6 +237,11 @@ async function checkWorkflow() {
   await key('Escape')
   await dialog.waitFor({ state: 'detached' })
   await checkResults(page, dialog, open, runtime)
+  await open()
+  await typeQuery('rename')
+  await selected.filter({ hasText: 'Rename current project' }).waitFor()
+  assert.equal(await dialog.getByText('Rename current session').count(), 0, '空白草稿不能改名')
+  await key('Escape')
   await choose('expand all projects')
   await page.waitForFunction(() => !document.querySelector('[data-row-key^="workspace:"][aria-expanded="false"]'))
   await choose('collapse all projects')
@@ -311,6 +318,9 @@ async function checkWorkflow() {
   await key('Enter')
   await dialog.waitFor({ state: 'detached' })
   await page.waitForFunction(id => document.querySelector('[data-slot="main"] [data-conversation-session]')?.dataset.conversationSession === id, first)
+  // 前面显式折叠了全部项目，按 ID 切回会话不会改动已保存的折叠状态。
+  await choose('expand current project')
+  await checkActions(page, open, first, second)
   await checkSettings(page, open, 'dsh')
   await choose('Alpha')
   await main.waitFor()
@@ -341,6 +351,14 @@ async function checkWorkflow() {
       assert.equal(await beta.count(), mode === 'aggregate' ? 1 : 0)
       await key('Escape')
       if (mode === 'aggregate') {
+        await open()
+        await typeQuery('Agent history')
+        await selected.filter({ hasText: 'Agent history' }).waitFor()
+        await key('ArrowRight')
+        await dialog.getByText('Copy Session ID', { exact: true }).waitFor()
+        assert.equal(await dialog.getByText(/Rename|Fork session/).count(), 0, '聚合页应沿用 Agent 的会话权限')
+        await key('Escape')
+        await key('Escape')
         await button('View options').click()
         await page.getByText('Codex', { exact: true }).last().click()
         await project('CodexOnly').waitFor({ state: 'detached' })
@@ -372,6 +390,11 @@ async function checkWorkflow() {
       } else {
         await choose(title)
         await main.getByText(/Agent One/).first().waitFor()
+        await open()
+        await typeQuery('session')
+        await dialog.getByRole('option').filter({ hasText: 'Copy current session ID' }).getByText(title).waitFor()
+        assert.equal(await dialog.getByText(/Rename current session|Fork current session/).count(), 0)
+        await key('Escape')
         await checkDraftCaret()
         await choose('Agent Two')
         await main.getByText(/Agent Two/).first().waitFor()

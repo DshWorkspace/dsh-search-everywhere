@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import {
   Button, IconCloseOutlineRegular, IconSearchOutlineRegular, Input,
@@ -12,7 +12,7 @@ import { useResultScroll } from './result-scroll.js'
 import { updateRecent } from './search.js'
 import { usePaletteSearch } from './palette-search.js'
 import { SettingEditor } from './setting-editor.jsx'
-import { projectActions, sessionActions } from './actions.js'
+import { projectActions } from './actions.js'
 import { focusInput } from './reading.js'
 
 const categories = ['all', 'project', 'session', 'action', 'settings', 'model']
@@ -29,7 +29,6 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
   const composition = useRef(null)
   const prefix = useId()
   const shift = useSyncExternalStore(enabled.subscribe, enabled.getSnapshot)
-  const menu = view.menu
   const { results, loading, models, data, directory: getDirectory, home } = usePaletteSearch(ctx, page, view, used, t)
   const at = Math.min(view.index, results.length - 1)
   const selected = results[at]
@@ -55,7 +54,6 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
       composition.current.dispose()
     }
   }, [])
-  useEffect(() => () => menu?.resolution.dispose(), [menu])
 
   useLayoutEffect(() => {
     if (!view.editor) input.current?.focus()
@@ -93,13 +91,13 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
   function drill(row) {
     if (row.kind === 'settings') return closeAndRun(row)
     const next = { ...root, parent: currentLevel(row), title: row.label }
-    if (row.kind === 'session') change({ ...next, menu: sessionActions(ctx, t, row) })
+    if (row.kind === 'session') change({ ...next, target: row })
     else if (row.items) change({ ...next, items: row.items })
     else {
       // 最近项目只带摘要，进入操作菜单后再取完整成员和树形展开状态。
       const directory = getDirectory()
       const project = directory.projects.find(item => item.id === row.id)
-      if (project) change({ ...next, items: projectActions(t, directory, project) })
+      if (project) change({ ...next, target: project, items: projectActions(t, directory, project) })
     }
   }
   async function run(row) {
@@ -120,14 +118,13 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
       }
       return
     }
-    if (row.kind === 'action' && !view.parent) used.set(updateRecent(used.getSnapshot(), row.id))
-    // 会话菜单在弹窗卸载时释放，需要先提交选择。
-    if (menu) {
-      row.run()
-      close()
-    } else {
-      closeAndRun(row)
+    // 原生菜单在弹窗卸载时释放，需要先提交选择。带目标的操作不进入空查询首页。
+    if (row.select) {
+      row.select()
+      return close()
     }
+    if (row.kind === 'action' && !view.parent) used.set(updateRecent(used.getSnapshot(), row.id))
+    closeAndRun(row)
   }
   function turn(direction) {
     input.current.focus({ preventScroll: true })

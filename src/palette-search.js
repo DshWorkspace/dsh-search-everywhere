@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { menuActions } from './actions.js'
 import { activeModels, modelRows } from './models.js'
 import { createIndex, initialRows } from './search.js'
 import { settingsRows } from './settings.js'
@@ -7,6 +8,31 @@ const none = () => null
 const idle = () => () => {}
 const empty = []
 const blank = { projects: empty, sessions: empty }
+
+// 只在需要时解析菜单。进入项目会话列表后会释放项目菜单，返回时要重新取得可用的选择回调。
+function useMenuActions(ctx, t, row, current) {
+  const [rows, setRows] = useState(empty)
+  useLayoutEffect(() => {
+    if (!row) {
+      setRows(empty)
+      return
+    }
+    const menu = menuActions(ctx, t, row, current)
+    let previous
+    function sync() {
+      const next = menu.rows()
+      // 其他会话的状态也会触发原生菜单更新，操作不变时保留已建好的全局搜索索引。
+      if (previous?.length === next.length && next.every((item, i) =>
+        item.id === previous[i].id && item.label === previous[i].label)) return
+      previous = next
+      setRows(next)
+    }
+    const stop = menu.resolution.source.subscribe(sync)
+    sync()
+    return () => { stop(); menu.resolution.dispose() }
+  }, [ctx, t, row, current])
+  return row ? rows : empty
+}
 
 function useModels(ctx, id) {
   const owner = useMemo(() => activeModels(ctx, id), [ctx, id])
@@ -58,7 +84,7 @@ function directoryFor(page) {
 
 /** 首页和分类共用导航目标。等待来源首次就绪期间，搜索输入、操作和设置不依赖侧栏。 */
 export function usePaletteSearch(ctx, page, view, used, t) {
-  const { category, parent, menu, query } = view
+  const { category, parent, target, query } = view
   const home = !parent && category === 'all' && !query.trim()
   const all = !parent && category === 'all' && !home
   const browsing = !parent && (all || category === 'session' || category === 'project')
@@ -75,23 +101,30 @@ export function usePaletteSearch(ctx, page, view, used, t) {
   const models = useModels(ctx, all || category === 'model' ? page.sessionId : undefined)
   const settings = all || (!parent && category === 'settings')
   const preferences = useMemo(() => settings ? settingsRows(ctx, t) : empty, [settings, ctx, t])
-  const choices = useSyncExternalStore(menu?.resolution.source.subscribe ?? idle, menu?.resolution.source.getSnapshot ?? none)
+  // 最近项投影已包含当前会话和所属项目。按 ID 查找，不能将上一条会话当成空白草稿的操作对象。
+  const current = all || (!parent && category === 'action')
+  const { recent } = source
+  const session = current ? recent.sessions.find(row => row.id === page.sessionId) : target?.kind === 'session' && target
+  const project = current ? recent.projects.find(row => row.id === recent.project) : target?.kind === 'project' && target
+  const sessionMenu = useMenuActions(ctx, t, session, current)
+  const projectMenu = useMenuActions(ctx, t, project, current)
   const entries = useMemo(() => {
     if (view.editor) return empty
-    if (menu) return menu.rows()
+    if (target) return [...view.items ?? [], ...sessionMenu, ...projectMenu]
     if (view.items) return view.items
     if (home) {
       const { sessions, projects, current, project } = source.recent
       return initialRows([...sessions, ...projects, ...page.entries], current, project, page.recent, used.getSnapshot())
     }
-    if (category === 'action') return page.entries
+    const actions = [...page.entries, ...sessionMenu, ...projectMenu]
+    if (category === 'action') return actions
     if (category === 'settings') return preferences
     if (category === 'model') return models.rows
-    if (!data) return all && !phase ? [...page.entries, ...preferences, ...models.rows] : empty
+    if (!data) return all && !phase ? [...actions, ...preferences, ...models.rows] : empty
     if (category === 'project') return data.projects
     if (category === 'session') return data.sessions
-    return [...data.projects, ...data.sessions, ...page.entries, ...preferences, ...models.rows]
-  }, [category, home, all, phase, menu, choices, view.items, view.editor, source, data, models.rows, preferences, page, used])
+    return [...data.projects, ...data.sessions, ...actions, ...preferences, ...models.rows]
+  }, [category, home, all, phase, target, sessionMenu, projectMenu, view.items, view.editor, source, data, models.rows, preferences, page, used])
   const matches = useMatches(entries, query)
   return {
     data: home || !data ? source.recent : data,

@@ -6,6 +6,14 @@ const aliases = {
   new: ['新会话', 'new chat'], models: ['换模型', 'model picker'],
   expand: ['打开分组'], collapse: ['收起当前项目'], expandAll: ['全部展开'], collapseAll: ['全部折叠', '收起全部'],
   previousProject: ['上个工作区'], nextProject: ['下个工作区'], previousSession: ['上个对话'], nextSession: ['下个对话'],
+  renameSession: ['改名会话', '会话改名', '重命名会话', 'rename session'],
+  pinSession: ['置顶会话', 'pin session'], unpinSession: ['取消置顶会话', 'unpin session'],
+  archiveSession: ['归档会话', 'archive session'], unarchiveSession: ['取消归档会话', '恢复会话', 'unarchive session'],
+  copySessionId: ['复制 ID', '复制会话 ID', '复制Session ID', 'copy session id', 'sessionid'],
+  markRead: ['标记已读', '标为已读', 'mark as read'], markUnread: ['标记未读', '标为未读', 'mark as unread'],
+  forkSession: ['分叉会话', 'fork session'],
+  renameProject: ['项目改名', '改名项目', '重命名项目', '工作区改名', '重命名工作区', 'rename workspace'],
+  pinProject: ['置顶项目', '置顶工作区', 'pin workspace'], unpinProject: ['取消置顶项目', '取消置顶工作区', 'unpin workspace'],
   focus: ['输入', '写消息', 'composer'], read: ['阅读', 'read'], bottom: ['到底', '最新消息', 'end'],
   pageUp: ['上滚', '向上滚动'], pageDown: ['下滚', '向下滚动'], previousTurn: ['上一条'], nextTurn: ['下一条'],
 }
@@ -63,7 +71,7 @@ function action(t, id, run) {
   return { kind: 'action', id, label: t(id), terms: terms(id), run }
 }
 
-/** 面板只列举可安全作为查找目标的原生命令，危险操作由具体会话的二级菜单持有。 */
+/** 通用命令不依赖当前项目或会话的菜单。 */
 export function actionRows(ctx, t, commands, target) {
   const entries = new Map(ctx.shortcuts.catalog.getSnapshot().map(item => [item.id, item]))
   const rows = [
@@ -97,18 +105,44 @@ export function projectActions(t, data, project) {
   ]
 }
 
-/** 会话菜单使用原生权限、确认和错误处理。关闭菜单时同时释放订阅。 */
-export function sessionActions(ctx, t, row) {
-  const resolution = ctx.contextMenus.resolve({
-    kind: 'session', value: { sessionId: row.id, displayTitle: row.label },
-  })
+// DSH 的切换操作复用相同 ID，图标键随菜单状态变化。按注册项识别来源，避免按翻译文案猜测行为。
+function menuKey(item) {
+  const icon = item.icon?.key
+  switch (item.id) {
+    case 'session.rename/rename': return 'renameSession'
+    case 'session.pin/pin':
+    case 'codex.archived-pin/pin': return icon === 'workspace.unpin' ? 'unpinSession' : 'pinSession'
+    case 'session.archive/archive': return icon === 'workspace.unarchive' ? 'unarchiveSession' : 'archiveSession'
+    case 'session.id/copy': return 'copySessionId'
+    case 'session.read-state/mark': return icon === 'workspace.markRead' ? 'markRead' : 'markUnread'
+    case 'session.fork/fork': return 'forkSession'
+    case 'workspace.rename/rename': return 'renameProject'
+    case 'workspace-order.pin/pin': return icon === 'workspace.unpin' ? 'unpinProject' : 'pinProject'
+  }
+}
+
+/** 两种入口都由原生菜单绑定目标并执行。直接搜索和项目菜单只列已接入项，保留原有会话扩展操作。 */
+export function menuActions(ctx, t, row, current) {
+  const session = row.kind === 'session'
+  const resolution = ctx.contextMenus.resolve(session
+    ? { kind: 'session', value: { sessionId: row.id, displayTitle: row.title } }
+    : { kind: 'workspace', value: { workspaceId: row.id, path: row.path, displayTitle: row.label } })
   return {
     resolution,
     rows() {
-      const entries = resolution.source.getSnapshot()
-        .filter(item => !item.disabled && !item.children && typeof item.label === 'string')
-        .map(item => ({ kind: 'action', id: item.id, label: item.label, run: () => resolution.select(item.id) }))
-      return row.archived ? entries : [action(t, 'openSession', row.run), ...entries]
+      const entries = []
+      if (!current && session && !row.archived) entries.push(action(t, 'openSession', row.run))
+      for (const item of resolution.source.getSnapshot()) {
+        if (item.disabled || item.children || typeof item.label !== 'string') continue
+        const key = menuKey(item)
+        if (!key && (current || !session)) continue
+        entries.push({
+          kind: 'action', id: item.id, label: current ? t(key) : item.label,
+          targetLabel: current ? row.label : undefined, terms: key ? [item.label, ...terms(key)] : [],
+          select: () => resolution.select(item.id),
+        })
+      }
+      return entries
     },
   }
 }

@@ -18,7 +18,7 @@ const icons = {
 const Result = memo(function Result({ row, active, current, index, mixed, drillable, prefix, t, count, time, provider, measure, total }) {
   const project = row.kind === 'project'
   const Icon = project ? row.expanded ? IconFolderOpenRegular : IconFolderCloseRegular : icons[row.kind]
-  const subtitle = row.kind === 'session' && (row.detail || row.path)
+  const subtitle = row.targetLabel || (row.kind === 'session' && (row.detail || row.path))
   const hint = drillable && t(row.kind === 'settings' ? 'locate' : 'more')
   // 翻屏时只重新格式化变化的行，不重复计算整个会话目录的相对时间。
   let info = provider ? undefined : row.detail
@@ -30,7 +30,7 @@ const Result = memo(function Result({ row, active, current, index, mixed, drilla
   return <div role="presentation" className={directory.rowSeat} ref={measure} data-index={index}>
     <button type="button" role="option" tabIndex={-1} id={prefix + index} aria-selected={active}
       aria-posinset={index + 1} aria-setsize={total} aria-current={current || undefined} data-index={index} className={active ? menu.item + ' ' + menu.active : menu.item}
-      title={[row.label, row.detail, row.path].filter(Boolean).join('\n')}>
+      title={[row.label, row.targetLabel, row.detail, row.path].filter(Boolean).join('\n')}>
       <span className={menu.itemIcon} aria-hidden="true"><Icon size={14} /></span>
       <span className={model.optionCopy}>
         <span className={model.badgedName}>

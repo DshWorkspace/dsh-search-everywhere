@@ -13,7 +13,8 @@ function measure(list, virtual) {
       // 跨越已挂载范围时先用虚拟列表的累计坐标，屏幕边缘的半行仍按真实矩形判定。
       const item = virtual.measurementsCache[index]
       const node = virtual.elementsCache.get(item.key)
-      if (!node) return { top: item.start, bottom: item.end }
+      // 重排时元素缓存可能还指向已卸载的行。其零矩形会破坏二分查找要求的坐标顺序。
+      if (!node?.isConnected) return { top: item.start, bottom: item.end }
       const box = node.getBoundingClientRect()
       return { top: box.top - origin, bottom: box.bottom - origin }
     },
@@ -39,7 +40,7 @@ export function useResultScroll(view, setView, at, results) {
     // 只给尚未挂载的行估高，数值对应原生候选行与附带一行路径的候选行。
     estimateSize: i => {
       const row = results[i]
-      const twoLines = row.kind === 'project' && row.path || row.kind === 'session' && (row.path || row.detail)
+      const twoLines = row.targetLabel || row.kind === 'project' && row.path || row.kind === 'session' && (row.path || row.detail)
       return twoLines ? 52 : 34
     },
     initialRect: { width: 0, height: 600 },

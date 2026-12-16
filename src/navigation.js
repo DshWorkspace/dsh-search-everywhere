@@ -47,9 +47,9 @@ export function sidebarRows(source, order, scope) {
     const { id, title } = row
     const owner = owners.get(id)
     // 部分来源用原始 ID 代替空标题，聚合页还会给导航 ID 加上来源前缀。
-    const label = !title || title === id || id.endsWith(':' + title) ? source.untitled : title
+    const name = !title || title === id || id.endsWith(':' + title) ? '' : title
     return {
-      id, kind: 'session', label, detail: owner?.label, project: owner?.key, path: row.cwd,
+      id, kind: 'session', title: name, label: name || source.untitled, detail: owner?.label, project: owner?.key, path: row.cwd,
       archived: row.archived, updatedAt: row.updatedAt,
     }
   })

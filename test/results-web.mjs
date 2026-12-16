@@ -5,16 +5,18 @@ import { join } from 'node:path'
 async function range(list) {
   return list.evaluate(element => {
     const { top, bottom } = element.getBoundingClientRect()
-    const rows = [...element.querySelectorAll('[role="option"]')].map(node => node.getBoundingClientRect())
-    const full = rows.flatMap((row, i) => row.top >= top - 1 && row.bottom <= bottom + 1 ? [i] : [])
-    return { full, first: rows.findIndex(row => row.bottom > top + 1), last: rows.findLastIndex(row => row.top < bottom - 1),
+    const rows = [...element.querySelectorAll('[role="option"]')].map(node => ({
+      index: Number(node.getAttribute('aria-posinset')) - 1, box: node.getBoundingClientRect(),
+    }))
+    const full = rows.flatMap(({ index, box }) => box.top >= top - 1 && box.bottom <= bottom + 1 ? [index] : [])
+    return { full, first: rows.find(row => row.box.bottom > top + 1)?.index, last: rows.findLast(row => row.box.top < bottom - 1)?.index,
       top: element.scrollTop, end: element.scrollTop + element.clientHeight >= element.scrollHeight - 1 }
   })
 }
 
 // 只把一屏内完整可读的行计入。仅检验最后一行是否到达会漏掉中间被跳过的结果。
 async function checkEveryRow(page, list, direction) {
-  const total = await list.getByRole('option').count()
+  const total = Number(await list.getByRole('option').first().getAttribute('aria-setsize'))
   const seen = new Set()
   for (let step = 0; step < total; step++) {
     const visible = await range(list)
@@ -41,7 +43,8 @@ export async function checkResults(page, dialog, open, runtime) {
   assert.equal(await previous.isDisabled(), true)
   assert.match(await next.innerText(), /Next page.*PgDn/s)
   assert.match(await previous.innerText(), /Previous page.*PgUp/s)
-  const count = await list.getByRole('option').count()
+  const count = Number(await selected.getAttribute('aria-setsize'))
+  assert.ok(await list.getByRole('option').count() < count, '屏幕外的项目不应全部挂载')
   assert.equal(count, 100)
   if (process.env.SNAPSHOT) {
     await dialog.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(animation => animation.finished)))
@@ -70,7 +73,7 @@ export async function checkResults(page, dialog, open, runtime) {
   const after = await range(list)
   assert.ok(after.top > before.top)
   assert.ok(after.full[0] >= before.full.at(-1) && after.full[0] <= before.full.at(-1) + 1)
-  assert.ok(after.full.includes(await selected.evaluate(el => [...el.closest('[role=listbox]').querySelectorAll('[role=option]')].indexOf(el))))
+  assert.ok(after.full.includes(Number(await selected.getAttribute('aria-posinset')) - 1))
   await previous.click()
   const back = await range(list)
   assert.ok(back.top < after.top && back.full.at(-1) >= after.full[0] - 1)
@@ -81,6 +84,7 @@ export async function checkResults(page, dialog, open, runtime) {
   await page.waitForFunction(() => document.querySelector('[role="dialog"]').getBoundingClientRect().width < 540)
   assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1))
   await list.evaluate(el => { el.scrollTop = 0 })
+  await list.locator('[aria-posinset="1"]').waitFor()
   await checkEveryRow(page, list, 'PageDown')
   assert.ok(await next.isDisabled())
   await checkEveryRow(page, list, 'PageUp')
@@ -95,6 +99,9 @@ export async function checkResults(page, dialog, open, runtime) {
   await key('Backspace')
   await key('Shift+Tab')
   await dialog.getByRole('tab', { name: 'All', selected: true }).waitFor()
+  // 首页只列最近使用的少量条目，用宽匹配触发混合行高的长列表。
+  await query.pressSequentially('a')
+  await next.waitFor()
   await checkEveryRow(page, list, 'PageDown')
   await checkEveryRow(page, list, 'PageUp')
   await key('Escape')

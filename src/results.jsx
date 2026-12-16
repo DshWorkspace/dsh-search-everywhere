@@ -15,21 +15,21 @@ const icons = {
 }
 
 /** 与原生输入候选菜单共用单一高亮。当前使用状态独立标注，不随光标移动。 */
-const Result = memo(function Result({ row, active, current, index, mixed, drillable, prefix, t, count, time, provider }) {
+const Result = memo(function Result({ row, active, current, index, mixed, drillable, prefix, t, count, time, provider, measure, total }) {
   const project = row.kind === 'project'
   const Icon = project ? row.expanded ? IconFolderOpenRegular : IconFolderCloseRegular : icons[row.kind]
   const subtitle = row.kind === 'session' && (row.detail || row.path)
   const hint = drillable && t(row.kind === 'settings' ? 'locate' : 'more')
   // 翻屏时只重新格式化变化的行，不重复计算整个会话目录的相对时间。
   let info = provider ? undefined : row.detail
-  if (project) info = t(count === 1 ? 'oneSession' : 'sessions', { n: count })
+  if (project && count !== undefined) info = t(count === 1 ? 'oneSession' : 'sessions', { n: count })
   if (row.kind === 'session') {
     const { unit, n } = relativeTime(row.updatedAt, Date.now())
     info = row.updatedAt ? time('time.' + unit, { n }) : undefined
   }
-  return <div role="presentation" className={directory.rowSeat}>
+  return <div role="presentation" className={directory.rowSeat} ref={measure} data-index={index}>
     <button type="button" role="option" tabIndex={-1} id={prefix + index} aria-selected={active}
-      aria-current={current || undefined} data-index={index} className={active ? menu.item + ' ' + menu.active : menu.item}
+      aria-posinset={index + 1} aria-setsize={total} aria-current={current || undefined} data-index={index} className={active ? menu.item + ' ' + menu.active : menu.item}
       title={[row.label, row.detail, row.path].filter(Boolean).join('\n')}>
       <span className={menu.itemIcon} aria-hidden="true"><Icon size={14} /></span>
       <span className={model.optionCopy}>
@@ -52,12 +52,13 @@ const Result = memo(function Result({ row, active, current, index, mixed, drilla
 })
 
 /** 保持查询框焦点。键盘滚动经过静止的鼠标时，不能把高亮切回鼠标下的结果。 */
-export function Results({ ctx, t, prefix, data, view, results, at, scroll, run, drill, canExpand }) {
+export function Results({ ctx, t, prefix, data, view, results, at, scroll, run, drill, canExpand, home }) {
   const counts = useMemo(() => {
+    if (home) return
     const total = new Map()
     for (const row of data.sessions) total.set(row.project, (total.get(row.project) ?? 0) + 1)
     return total
-  }, [data])
+  }, [data, home])
   const time = ctx.locale.bind('workspace')
   const mixed = !view.parent && view.category === 'all'
   const provider = view.category === 'model' && results.length && results.every(item => item.detail === results[0].detail)
@@ -76,13 +77,19 @@ export function Results({ ctx, t, prefix, data, view, results, at, scroll, run, 
   return <>
     {provider && <div className={menu.groupTitle}>{provider}</div>}
     <div role="listbox" id={prefix + 'results'} aria-label={t('results')} ref={scroll.list}
-      onScroll={scroll.refresh} className={menu.viewport} onMouseMove={hover}
+      onScroll={scroll.refresh} className={menu.viewport + ' ' + model.optionCopy} onMouseMove={hover}
       onMouseDown={event => { if (event.target.closest('[role="option"]')) event.preventDefault() }} onClick={pick}>
-      {results.map((row, index) => <Result key={row.kind + ':' + row.id} row={row} index={index} prefix={prefix}
-        active={index === at} mixed={mixed} t={t} time={time} count={counts.get(row.id) ?? 0}
-        provider={provider} drillable={canExpand(row)}
-        current={row.selected || (row.kind === 'session' && row.id === data.current)
-          || (row.kind === 'project' && row.id === data.project)} />)}
+      {/* 复用 DSH 轨迹表的上下占位，动态高度仅表示屏幕外条目占用的滚动距离。 */}
+      <div aria-hidden="true" className={directory.rowSeat} style={{ height: scroll.before }} />
+      {scroll.items.map(({ index, key }) => {
+        const row = results[index]
+        return <Result key={key} row={row} index={index} prefix={prefix} total={results.length} measure={scroll.measure}
+          active={index === at} mixed={mixed} t={t} time={time} count={counts && (counts.get(row.id) ?? 0)}
+          provider={provider} drillable={canExpand(row)}
+          current={row.selected || (row.kind === 'session' && row.id === data.current)
+            || (row.kind === 'project' && row.id === data.project)} />
+      })}
+      <div aria-hidden="true" className={directory.rowSeat} style={{ height: scroll.after }} />
     </div>
   </>
 }

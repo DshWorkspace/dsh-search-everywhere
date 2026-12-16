@@ -1,3 +1,4 @@
+import { checkLatency } from './latency-web.mjs'
 import { checkResults } from './results-web.mjs'
 import { checkSettings } from './settings-web.mjs'
 import assert from 'node:assert/strict'
@@ -70,7 +71,7 @@ try {
   }
   if (process.env.REVERSE) packages.reverse()
   await promisify(execFile)(dsh, ['plugin', '--profile', 'web', 'add', ...packages,
-    '--store-dir', join(home, 'pnpm-store')], { env: { ...env, TMPDIR: home }, cwd: home, timeout: 120000 })
+    '--store-dir', join(runtime, 'pnpm-store')], { env: { ...env, TMPDIR: home }, cwd: home, timeout: 120000 })
   if (process.env.CODEX_PLUGIN) {
     const folder = join(home, 'AgentOnly')
     await mkdir(folder)
@@ -110,6 +111,22 @@ try {
   await page.route('**/*', route => new URL(route.request().url()).origin === new URL(url).origin ? route.continue() : route.abort())
   if (process.env.WINDOWS) await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'Win32' }))
   await page.goto(url)
+  await checkWorkflow()
+  assert.deepEqual(errors, [])
+} catch (error) {
+  console.error(errors, (await page?.locator('body').innerText({ timeout: 1000 }).catch(() => ''))?.slice(-800))
+  throw error
+} finally {
+  await browser?.close()
+  if (child?.exitCode === null) child.kill()
+  await exit
+  closeCodex?.()
+  server.closeAllConnections()
+  server.close()
+  await rm(home, { recursive: true, force: true })
+}
+
+async function checkWorkflow() {
   const button = name => page.getByRole('button', { name, exact: true })
   await button('Continue').waitFor()
   await page.keyboard.press('Shift')
@@ -135,6 +152,7 @@ try {
     await key('Enter')
     await dialog.waitFor({ state: 'detached' })
   }
+  if (process.env.BENCH) return checkLatency(page, dialog, open, project)
   const main = page.locator('[data-slot="main"] [data-conversation-session]:visible')
   const editor = main.locator('[data-composer-input][contenteditable="true"]:visible')
   await editor.click()
@@ -323,17 +341,5 @@ try {
     await input.waitFor()
     await key('Escape')
   }
-  assert.deepEqual(errors, [])
   console.log('通过 DSH Web 键盘验收')
-} catch (error) {
-  console.error(errors, (await page?.locator('body').innerText({ timeout: 1000 }).catch(() => ''))?.slice(-800))
-  throw error
-} finally {
-  await browser?.close()
-  if (child?.exitCode === null) child.kill()
-  await exit
-  closeCodex?.()
-  server.closeAllConnections()
-  server.close()
-  await rm(home, { recursive: true, force: true })
 }

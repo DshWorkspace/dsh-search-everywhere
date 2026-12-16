@@ -3,16 +3,16 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createIndex, initialRows, updateRecent } from '../src/search.js'
 import { shiftGesture } from '../src/keyboard.js'
-import { sidebarRows, adjacent } from '../src/navigation.js'
+import { recentSidebarRows, sidebarRows, adjacent } from '../src/navigation.js'
 import { settingsRows } from '../src/settings.js'
 import { modelRows } from '../src/models.js'
 
-test('标题、路径、拼音首字母和多词跨字段搜索，相关结果先于项目命中', () => {
+test('标题、路径、拼音首字母和多词跨字段搜索，相关结果先于项目命中', async () => {
   const items = [
     { label: '普通会话', detail: '模型管理', path: '/home/a/b' },
     { label: '模型配置', detail: '测试', terms: ['switch model'] },
   ]
-  const index = createIndex(items)
+  const index = await createIndex(items)
   assert.deepEqual(index.search('mx'), [items[1], items[0]])
   assert.deepEqual(index.search('模型'), [items[1], items[0]])
   assert.deepEqual(index.search('mXpZ 测试'), [items[1]])
@@ -158,7 +158,7 @@ test('插件管理按类型分发同名官方设置、包和行，不预读配�
   assert.deepEqual(opened, ['item/custom', 'bundle/custom', 'bundle/custom', { kind: 'row', name: 'custom', rowId: 'logs' }])
 })
 
-test('第三方设置组的条目即使与原生项同名也只索引登记标题，检索不读取插件配置', () => {
+test('第三方设置组的条目即使与原生项同名也只索引登记标题，检索不读取插件配置', async () => {
   const section = { options: { id: 'general' }, children: { 'settings.general.group': {} } }
   const title = { id: 'general', label: '通用设置' }
   const shell = { store: {}, inject: () => ({ hooks: { sections: { getSnapshot: () => [title] } } }) }
@@ -170,7 +170,52 @@ test('第三方设置组的条目即使与原生项同名也只索引登记标�
   ])
   const entries = name => slots.get(name) ?? []
   const rows = settingsRows({ slots: { entries, entriesOfSlot: entries }, get() {} }, key => key)
-  const [option] = createIndex(rows).search('xsczts 扩展')
+  const [option] = (await createIndex(rows)).search('xsczts 扩展')
   assert.equal(option.label, '显示操作提示')
   assert.equal(option.editor, undefined)
+})
+
+test('空查询只保留最近会话、对应项目和有限常用操作，不追加整个目录', () => {
+  const rows = Array.from({ length: 2000 }, (_, i) => ({ kind: 'session', id: 's' + i, project: 'p' + i }))
+  rows.push(...rows.map(row => ({ kind: 'project', id: row.project })))
+  rows.push(...Array.from({ length: 40 }, (_, i) => ({ kind: 'action', id: 'a' + i })))
+  const names = initialRows(rows, 's1', 'p1', ['s1', 's9', 's6'], ['a39']).map(item => item.id)
+  assert.equal(names[0], 's9')
+  assert.ok(names.includes('a39') && names.includes('p6'))
+  assert.ok(names.length <= 11)
+  assert.ok(!names.includes('p1999') && !names.includes('s1999'))
+})
+
+test('从大侧栏恢复最近项时不展开全部摘要，仍遵守来源和归档筛选', () => {
+  const ids = Array.from({ length: 2000 }, (_, index) => String(index))
+  const reads = new Set()
+  const byId = {}
+  for (const id of ids) {
+    Object.defineProperty(byId, id, { enumerable: true, get() {
+      reads.add(id)
+      return { id, title: '会话 ' + id, updatedAt: 1, retainedBy: id === '0' ? { mainView: 1 } : {} }
+    } })
+  }
+  const list = { ids, byId, projectionsBySession: {} }
+  const rowState = { pinnedSessionIds: [], archivedSessionIds: ['99'], archivedFilter: 'default' }
+  const workspace = { workspaceId: 'p', title: '项目', sessionIds: ids }
+  const recent = ['0', '99', '140', '1999']
+  const data = recentSidebarRows({ list, rowState, workspaces: [workspace] }, recent, {
+    sessions: new Set(['0', '99', '1999', '1']), projects: new Set(['p']),
+  })
+  const rows = initialRows([...data.projects, ...data.sessions], data.current, data.project, recent)
+  assert.equal(rows[0].id, '1999')
+  assert.deepEqual(rows.map(row => row.id), ['1999', '1', 'p'])
+  assert.ok(reads.size < 12, '未访问的远端会话无需加载其摘要')
+})
+
+test('切换范围后停止转写旧索引，保留已准备好的拼音供下一次查询复用', async () => {
+  const stop = new AbortController()
+  const cache = new Map()
+  const first = { label: '输入框' }
+  const cancel = { get label() { stop.abort(); return '设置' } }
+  const old = await createIndex([first, cancel, { label: '其他会话' }], stop.signal, cache)
+  assert.equal(old, undefined)
+  assert.equal(cache.has('其他会话'), false)
+  assert.deepEqual((await createIndex([first], undefined, cache)).search('srk'), [first])
 })

@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict'
+
+// 在同一标签页比较多次呼出，计时从第二次 Shift 松开开始，排除跨进程自动化往返。
+export async function checkLatency(page, dialog, open, project) {
+  const url = new URL(page.url())
+  url.searchParams.set('mode', 'codex')
+  await page.goto(url.href)
+  await project('CodexOnly').waitFor({ timeout: 15000 })
+  await page.waitForFunction(() => !document.querySelector('[aria-modal="true"]'))
+  await page.evaluate(() => {
+    let start
+    window.addEventListener('keyup', e => {
+      if (e.key === 'Shift') start = performance.now()
+    }, true)
+    document.addEventListener('focusin', event => {
+      if (!event.target.matches('[data-shortcut-modal="searchEverywhere"] input')) return
+      const elapsed = () => Math.round((performance.now() - start) * 10) / 10
+      const sample = { focusMs: elapsed() }
+      window.openSample = new Promise(resolve => requestAnimationFrame(() => {
+        sample.rafMs = elapsed()
+        sample.rows = document.querySelectorAll('[data-shortcut-modal="searchEverywhere"] [role="option"]').length
+        requestAnimationFrame(() => resolve({ ...sample, secondRafMs: elapsed() }))
+      }))
+    })
+  })
+  const samples = []
+  const close = async () => {
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'detached' })
+  }
+  for (let i = 0; i < 5; i++) {
+    await open()
+    samples.push(await page.evaluate(() => window.openSample))
+    await close()
+  }
+  console.table(samples)
+  assert.ok(samples.every(item => item.rows > 0 && item.rows <= 11), '空查询不能把完整会话目录挂载到页面上')
+
+  const count = Number(process.env.BENCH)
+  const list = dialog.getByRole('listbox')
+  const options = list.getByRole('option')
+  const query = dialog.getByRole('searchbox')
+  const selected = list.getByRole('option', { selected: true })
+  await open()
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  await dialog.getByRole('status').filter({ hasText: 'of ' + count + ' results' }).waitFor()
+  await selected.waitFor()
+  console.log('会话分类挂载行数', await options.count())
+  assert.ok(await options.count() < 64, '滚动区只需挂载屏幕附近的行')
+  await page.keyboard.press('ArrowUp')
+  await selected.filter({ hasText: '测试 ' + (count - 1) }).waitFor()
+  await page.keyboard.press('ArrowDown')
+  await selected.filter({ hasText: 'Palette history' }).waitFor()
+  await query.pressSequentially('xmsz')
+  await dialog.getByRole('status').filter({ hasText: 'of ' + (count - 1) + ' results' }).waitFor()
+  assert.ok(await options.count() < 64)
+  await query.pressSequentially(' ' + (count - 1))
+  await selected.filter({ hasText: '测试 ' + (count - 1) }).waitFor()
+  await close()
+  await open()
+  await page.keyboard.insertText('xmsz')
+  await selected.filter({ hasText: '测试' }).waitFor()
+  for (let i = 0; i < 3; i++) await page.keyboard.press('PageDown')
+  const offset = await list.evaluate(el => el.scrollTop)
+  const previous = await selected.getAttribute('title')
+  assert.ok(offset > 0)
+  await page.keyboard.press('ArrowRight')
+  await dialog.getByText('Open session', { exact: true }).waitFor()
+  await page.keyboard.press('Escape')
+  assert.equal(await selected.getAttribute('title'), previous, '从操作菜单返回后应保留搜索目标')
+  assert.equal(await list.evaluate(el => el.scrollTop), offset)
+  await close()
+  await open()
+  await page.keyboard.insertText('测试')
+  await page.keyboard.press('Tab')
+  await query.selectText()
+  await query.pressSequentially('CloudSync')
+  await selected.filter({ hasText: 'CloudSync' }).waitFor()
+  await close()
+  await open()
+  await page.keyboard.insertText('xmsz')
+  await close()
+  await open()
+  assert.equal(await query.inputValue(), '')
+  await close()
+}

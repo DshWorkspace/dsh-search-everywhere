@@ -55,3 +55,26 @@ export function sidebarRows(source, order, scope) {
   }
   return { current, project, parents, projects, sessions }
 }
+
+/** 首页只向原生投影提供最近访问过的 ID 和当前项目开头的少量候选。
+ * 不展开整个 byId，不给其他工作区排序，也不加载会话正文。
+ */
+export function recentSidebarRows(source, recent, scope) {
+  const { list, workspaces, rowState, sessionIds } = source
+  const current = recent[0]
+  const active = current && workspaces.find(row => row.sessionIds.includes(current))
+  const head = (sessionIds ?? active?.sessionIds ?? list.ids).slice(0, 6)
+  const visible = sessionIds ?? list.ids
+  const ids = [...new Set([...recent, ...head])].filter(id =>
+    list.byId[id] && visible.includes(id) && (!scope || scope.sessions.has(id)))
+  const byId = Object.fromEntries(ids.map(id => [id, list.byId[id]]))
+  const groups = new Map()
+  for (const id of ids) {
+    const owner = workspaces.find(row => row.sessionIds.includes(id))
+    if (!owner) continue
+    if (!groups.has(owner)) groups.set(owner, { ...owner, sessionIds: [] })
+    groups.get(owner).sessionIds.push(id)
+  }
+  return sidebarRows({ list: { ...list, ids, byId }, workspaces: [...groups.values()], rowState,
+    groupExpansion: source.groupExpansion, ungroupedSessionIds: ids }, [], scope)
+}

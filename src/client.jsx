@@ -6,7 +6,6 @@ import { actionRows, commands, terms } from './actions.js'
 import { listenForShift } from './keyboard.js'
 import { sidebar } from './sidebar.jsx'
 import { updateRecent } from './search.js'
-import { settingsRows } from './settings.js'
 import { Palette } from './palette.jsx'
 
 export const inject = ['slots', 'locale', 'shortcuts', 'sessions', 'workspaces', 'uiWorkspace', 'contextMenus']
@@ -45,7 +44,7 @@ function register(ctx, key, t, run) {
 export function apply(ctx) {
   ctx.effect(() => ctx.locale.register(locale, labels))
   const t = ctx.locale.bind(locale)
-  const getSidebar = sidebar(ctx)
+  const { read: getSidebar, phase } = sidebar(ctx)
   const panel = createSnapshotStore(null)
   const enabled = createSnapshotStore(true, { persist: { name: 'dsh.search-everywhere.double-shift' } })
   const recent = createSnapshotStore([])
@@ -54,14 +53,10 @@ export function apply(ctx) {
   const actions = commands(ctx, getSidebar, recent)
   const show = () => {
     if (document.querySelector(modalSelector) || panel.getSnapshot()) return
-    const data = getSidebar()
-    if (!data) return
     const target = document.activeElement
     const sessionId = selection.getSnapshot().sessionId
-    for (const row of data.projects) row.run = () => actions.switchProject(data, row)
-    for (const row of data.sessions) row.run = () => row.archived ? data.notifyArchivedNotOpenable() : data.open(row.id)
-    const entries = actionRows(ctx, t, actions.commands, data, target)
-    panel.set({ data, sessionId, rows: [...data.projects, ...data.sessions, ...entries, ...settingsRows(ctx, t)], recent: recent.getSnapshot() })
+    const entries = actionRows(ctx, t, actions.commands, target)
+    panel.set({ sessionId, entries, getSidebar, phase, switchProject: actions.switchProject, recent: recent.getSnapshot() })
   }
   ctx.effect(() => {
     function selected() {

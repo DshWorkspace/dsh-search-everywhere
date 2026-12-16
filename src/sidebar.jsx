@@ -1,6 +1,7 @@
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { cloneElement, createElement, isValidElement, useLayoutEffect } from 'react'
 import { orderByRecency, reconcileManualOrder, sessionMemberIds } from '@deepseek-ai/dsh-client-ui-workspace/src/client/tree.ts'
-import { sidebarRows } from './navigation.js'
+import { recentSidebarRows, sidebarRows } from './navigation.js'
 
 const slot = 'sidebar.workspaces'
 
@@ -51,20 +52,25 @@ function observeBrowser(Native, state, ctx) {
   }
   return function SearchBrowser(props) {
     const view = props.useStore(value => value)
+    const sessionsReady = props.useSessions(value => value.phase === 'ready')
+    const projectsReady = props.useWorkspaces(value => value.phase === 'ready')
+    // 必须等列表子组件提交已筛选的行以后才通知搜索面板。只同步就绪切换，不跟随每个流式事件。
     useLayoutEffect(() => {
       state.browser = props
       state.view = view
-    }, [props, view])
+      state.phase.set(sessionsReady && projectsReady ? 'ready' : 'pending')
+    }, [props, view, sessionsReady, projectsReady])
     return visit(Native(props))
   }
 }
 
 // 侧栏收成图标或正在进行原生搜索时没有 SessionTree，仍使用同一份视图和排序算法。
-function withoutTree(ctx, state) {
+function withoutTree(ctx, state, preview) {
   const list = ctx.sessions.list.getSnapshot()
   const { items, pinnedSessionIds, archivedSessionIds } = ctx.workspaces.list.getSnapshot()
   const { groupExpansion, archivedFilter = 'default', sessionOrderByAccount, orderBy, groupBy } = state.view
   const rowState = { pinnedSessionIds, archivedSessionIds, archivedFilter }
+  if (preview) return { list, rowState, groupExpansion, workspaces: items }
   const order = (ids, key) => orderBy === 'manual'
     ? reconcileManualOrder(ids, sessionOrderByAccount[key], list.byId, rowState) : orderByRecency(ids, list.byId)
   const workspaces = items.map(row => ({ ...row, sessionIds: order(row.sessionIds, row.workspaceId) }))
@@ -76,7 +82,7 @@ function withoutTree(ctx, state) {
 /** 注册期没有侧栏时等原生入口就绪；卸载不覆盖其他插件后来设置的组件。 */
 export function sidebar(ctx) {
   let current, restore
-  const state = {}
+  const state = { phase: createSnapshotStore(null) }
   function sync() {
     const entry = ctx.slots.entries(slot).find(item => item.locale === 'workspace')
     if (current === entry) return
@@ -89,6 +95,7 @@ export function sidebar(ctx) {
     restore = () => {
       if (entry.component === Browser) entry.component = Native
       state.browser = state.view = state.rows = state.scope = undefined
+      state.phase.set(null)
     }
   }
   ctx.effect(() => {
@@ -96,14 +103,16 @@ export function sidebar(ctx) {
     sync()
     return () => { stop(); restore?.() }
   })
-  return () => {
+  function read(recent) {
     if (!state.browser) return
-    const rows = state.rows ?? withoutTree(ctx, state)
+    const rows = state.rows ?? withoutTree(ctx, state, recent)
     const workspaces = rows.workspaces ?? ctx.workspaces.list.getSnapshot().items
+    const scope = state.rows ? undefined : state.scope
+    if (recent) return { ...recentSidebarRows({ ...rows, workspaces }, recent, scope), open: state.browser.open }
     // 只取渲染后的分组次序，成员仍取完整列表，避免「显示更多」截断结果。
     const order = Array.from(document.querySelectorAll('[data-row-key^="workspace:"]'), el => el.dataset.rowKey.slice(10))
     if (order.length) state.order = order
-    const data = sidebarRows({ ...rows, workspaces }, state.order ?? [], state.rows ? undefined : state.scope)
+    const data = sidebarRows({ ...rows, workspaces }, state.order ?? [], scope)
     const { actions, startSession, open, notifyArchivedNotOpenable } = state.browser
     function expand(id, value) {
       if (state.view.groupBy === 'flat') actions.setGroupBy('workspace')
@@ -116,4 +125,5 @@ export function sidebar(ctx) {
     }
     return { ...data, expand, startSession, open, notifyArchivedNotOpenable }
   }
+  return { read, phase: state.phase }
 }

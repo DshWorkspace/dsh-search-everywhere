@@ -22,6 +22,9 @@ export async function codexFixture(home, env) {
     'planner', 'reviewer', 'assistant']
   const thread = { id: randomUUID(), projectId: project.id, cwd, name: 'Palette history', preview: 'Palette history',
     createdAt: now, updatedAt: now, model: 'local-one', modelProvider: 'openai', source: 'cli', status: { type: 'notLoaded' } }
+  const threads = Array.from({ length: Number(process.env.BENCH || 1) }, (_, i) => i === 0 ? thread : {
+    ...thread, id: randomUUID(), name: '项目设置与会话记录检索测试 ' + i, updatedAt: now - i,
+  })
   env.CODEX_HOME = home
   env.DSH_CODEX_SOCKET = join(home, 'app.sock')
   const server = createServer()
@@ -33,9 +36,10 @@ export async function codexFixture(home, env) {
     const result = {
       initialize: { userAgent: 'codex-test', codexHome: home },
       'project/list': page(projects),
-      'thread/list': page(params?.archived || params?.parentThreadId ? [] : [thread]),
+      'thread/list': page(params?.archived || params?.parentThreadId ? [] : threads),
       'thread/loaded/list': page([]),
-      'thread/read': { thread: { ...thread, turns: [] } },
+      'thread/turns/list': page([]),
+      'thread/read': { thread: { ...threads.find(item => item.id === params?.threadId), turns: [] } },
       'config/read': { config: { model: 'local-one', model_provider: 'openai' } },
       'modelProvider/list': { data: [{ id: 'openai', name: 'Test' }], defaultProviderId: 'openai' },
       'model/list': page(models.map(model => ({ id: model, model, displayName: model,

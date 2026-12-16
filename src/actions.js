@@ -64,10 +64,10 @@ function action(t, id, run) {
 }
 
 /** 面板只列举可安全作为查找目标的原生命令，危险操作由具体会话的二级菜单持有。 */
-export function actionRows(ctx, t, commands, data, target) {
+export function actionRows(ctx, t, commands, target) {
   const entries = new Map(ctx.shortcuts.catalog.getSnapshot().map(item => [item.id, item]))
   const rows = [
-    { ...action(t, 'new', () => data.startSession()), shortcut: entries.get('session.new') },
+    { ...action(t, 'new', () => ctx.uiWorkspace.startSession()), shortcut: entries.get('session.new') },
     { ...action(t, 'models'), category: 'model' },
     ...Object.entries(commands).map(([id, run]) => ({
       ...action(t, id, run), shortcut: entries.get('searchEverywhere.' + id),

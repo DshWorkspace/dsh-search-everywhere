@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import {
   Button, IconCloseOutlineRegular, IconSearchOutlineRegular, Input,
@@ -9,31 +9,17 @@ import preset from '@deepseek-ai/dsh-client-ui-agent-preset/src/client/AgentPres
 import directory from '@deepseek-ai/dsh-client-ui-directory-picker-browse/src/client/DirectoryBrowser.module.css'
 import { Paging, Results } from './results.jsx'
 import { useResultScroll } from './result-scroll.js'
-import { createIndex, initialRows, updateRecent } from './search.js'
-import { activeModels, modelRows } from './models.js'
+import { updateRecent } from './search.js'
+import { usePaletteSearch } from './palette-search.js'
 import { SettingEditor } from './setting-editor.jsx'
 import { projectActions, sessionActions } from './actions.js'
 
 const categories = ['all', 'project', 'session', 'action', 'settings', 'model']
-const none = () => null
-const idle = () => () => {}
 const root = { category: 'all', query: '', index: 0 }
 const canExpand = row => row?.kind === 'project' || row?.kind === 'session' || row?.editor || row?.choices
 
-function useModels(ctx, id) {
-  const owner = useMemo(() => activeModels(ctx, id), [ctx, id])
-  const directory = owner?.directory
-  const state = useSyncExternalStore(directory?.subscribe ?? idle, directory?.getSnapshot ?? none)
-  useEffect(() => { owner?.load() }, [owner])
-  return useMemo(() => ({
-    rows: state ? modelRows(state, owner.select) : [],
-    loading: state?.status === 'loading' || state?.status === 'selecting', error: state?.error,
-  }), [state, owner])
-}
-
 /** 每一层独立保存查询和光标位置。返回时恢复原列表，不重新发起会话操作。 */
 export function Palette({ page, ctx, enabled, used, t, close }) {
-  const { data, rows, sessionId, recent } = page
   const [view, setView] = useState(root)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -42,23 +28,11 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
   const composition = useRef(null)
   const prefix = useId()
   const shift = useSyncExternalStore(enabled.subscribe, enabled.getSnapshot)
-  const models = useModels(ctx, sessionId)
   const menu = view.menu
-  const choices = useSyncExternalStore(menu?.resolution.source.subscribe ?? idle, menu?.resolution.source.getSnapshot ?? none)
-  const entries = useMemo(() => {
-    if (menu) return menu.rows()
-    if (view.items) return view.items
-    if (view.category === 'model') return models.rows
-    if (view.category === 'all') return [...rows, ...models.rows]
-    return rows.filter(row => row.kind === view.category)
-  }, [menu, choices, view.items, view.category, rows, models.rows])
-  const index = useMemo(() => createIndex(entries), [entries])
-  const results = useMemo(() => !view.parent && view.category === 'all' && !view.query.trim()
-    ? initialRows(rows, data.current, data.project, recent, used.getSnapshot())
-    : index.search(view.query), [view.parent, view.category, view.query, index, data, rows, recent, used])
+  const { results, loading, models, data, directory: getDirectory, home } = usePaletteSearch(ctx, page, view, used, t)
   const at = Math.min(view.index, results.length - 1)
   const selected = results[at]
-  const scroll = useResultScroll(view, setView, at, results.length)
+  const scroll = useResultScroll(view, setView, at, results)
   useLayoutEffect(() => {
     alive.current = true
     // 输入栏解锁时会恢复选区，原生 Modal 只负责初次聚焦、Tab 和关闭还原。
@@ -111,7 +85,13 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
     if (row.kind === 'settings') return closeAndRun(row)
     const next = { ...root, parent: currentLevel(row), title: row.label }
     if (row.kind === 'session') change({ ...next, menu: sessionActions(ctx, t, row) })
-    else change({ ...next, items: row.items ?? projectActions(t, data, row) })
+    else if (row.items) change({ ...next, items: row.items })
+    else {
+      // 最近项目只带摘要，进入操作菜单后再取完整成员和树形展开状态。
+      const directory = getDirectory()
+      const project = directory.projects.find(item => item.id === row.id)
+      if (project) change({ ...next, items: projectActions(t, directory, project) })
+    }
   }
   async function run(row) {
     if (!row || saving) return
@@ -205,9 +185,9 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
       </header>
       <div className={directory.content} id={prefix} role="tabpanel" aria-labelledby={view.parent ? undefined : prefix + view.category}>
         {error && <span role="alert" className={directory.error}>{error}</span>}
-        {!results.length && <div className={directory.status}>{view.category === 'model' && !models.rows.length
+        {!results.length && <div className={directory.status}>{loading ? t('wait') : view.category === 'model' && !models.rows.length
           ? models.loading ? t('wait') : models.error || t('unavailable') : t('empty')}</div>}
-        <Results {...{ ctx, t, prefix, data, view, results, at, scroll, run, drill, canExpand }} />
+        <Results {...{ ctx, t, prefix, data, view, results, at, scroll, run, drill, canExpand, home }} />
       </div>
       <Paging hint={canExpand(selected) && t(selected.kind === 'settings' ? 'locate' : 'more')}
         range={scroll.range} total={results.length} turn={turn} t={t} />

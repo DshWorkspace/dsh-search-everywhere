@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
 import { chromium, firefox } from 'playwright-core'
-import { codexFixture } from './codex.mjs'
+import { codexFixture, codexThreadId } from './codex.mjs'
 import pkg from '../package.json' with { type: 'json' }
 
 const runtime = resolve('.runtime')
@@ -259,6 +259,7 @@ async function checkWorkflow() {
   await editor.pressSequentially('Another project')
   await button('Send message').click()
   await main.getByText('Paragraph 94', { exact: true }).waitFor()
+  const second = await main.getAttribute('data-conversation-session')
   await open()
   assert.match(await selected.innerText(), /Alpha/)
   await key('ArrowRight')
@@ -268,7 +269,27 @@ async function checkWorkflow() {
   await page.waitForFunction(id => document.querySelector('[data-slot="main"] [data-conversation-session]')?.dataset.conversationSession === id, first)
   await choose('next project')
   await page.waitForFunction(id => document.querySelector('[data-slot="main"] [data-conversation-session]')?.dataset.conversationSession !== id, first)
-  await choose('Alpha')
+  await open()
+  await input.fill(first)
+  await selected.filter({ hasText: 'Alpha' }).waitFor()
+  assert.ok(!(await selected.innerText()).includes(first))
+  assert.ok(!(await selected.getAttribute('title')).includes(first))
+  await key('Tab')
+  await input.fill('Alpha')
+  await selected.filter({ hasText: 'Alpha' }).waitFor()
+  await key('ArrowRight')
+  await dialog.getByText('Browse project sessions', { exact: true }).click()
+  await input.fill(second)
+  await dialog.getByText('No results', { exact: true }).waitFor()
+  await input.fill(first)
+  await selected.filter({ hasText: 'Alpha' }).waitFor()
+  await key('Escape')
+  await key('Escape')
+  await key('Tab')
+  await input.fill(first.slice(-8).toUpperCase())
+  await selected.filter({ hasText: 'Alpha' }).waitFor()
+  await key('Enter')
+  await dialog.waitFor({ state: 'detached' })
   await page.waitForFunction(id => document.querySelector('[data-slot="main"] [data-conversation-session]')?.dataset.conversationSession === id, first)
   await checkSettings(page, open, 'dsh')
   await choose('Alpha')
@@ -285,6 +306,11 @@ async function checkWorkflow() {
       assert.equal(await page.evaluate(() => globalThis.__DSH_CODEX_WEB_MODE__.mode), mode)
       await button('Search everywhere').click()
       const title = mode === 'acp:mock' ? 'Agent history' : 'Palette history'
+      if (mode !== 'acp:mock') {
+        await input.fill(codexThreadId)
+        await selected.filter({ hasText: title }).waitFor()
+        await input.clear()
+      }
       await input.pressSequentially(title)
       assert.ok((await selected.innerText()).includes(title))
       await input.selectText()
@@ -303,6 +329,8 @@ async function checkWorkflow() {
         await open()
         await input.pressSequentially('Palette history')
         assert.equal(await selected.count(), 0)
+        await input.fill(codexThreadId)
+        await dialog.getByText('No results', { exact: true }).waitFor()
         await key('Escape')
         await choose('toggle left sidebar')
         await project('Beta').waitFor({ state: 'detached' })

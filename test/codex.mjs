@@ -5,6 +5,8 @@ import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
+export const codexThreadId = randomUUID()
+
 /** 与 DSH 原生工作区分离的测试目录。在本地套接字应答，只提供目录、模型和会话摘要。 */
 export async function codexFixture(home, env) {
   const cwd = join(home, 'CodexOnly')
@@ -20,7 +22,7 @@ export async function codexFixture(home, env) {
   }))]
   const models = ['local-one', 'local-two', 'local-three', 'local-four', 'local-five', 'local-six',
     'planner', 'reviewer', 'assistant']
-  const thread = { id: randomUUID(), projectId: project.id, cwd, name: 'Palette history', preview: 'Palette history',
+  const thread = { id: codexThreadId, projectId: project.id, cwd, name: 'Palette history', preview: 'Palette history',
     createdAt: now, updatedAt: now, model: 'local-one', modelProvider: 'openai', source: 'cli', status: { type: 'notLoaded' } }
   const threads = Array.from({ length: Number(process.env.BENCH || 1) }, (_, i) => i === 0 ? thread : {
     ...thread, id: randomUUID(), name: '项目设置与会话记录检索测试 ' + i, updatedAt: now - i,

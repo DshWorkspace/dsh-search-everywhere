@@ -107,12 +107,13 @@ export function sidebar(ctx) {
     if (!state.browser) return
     const rows = state.rows ?? withoutTree(ctx, state, recent)
     const workspaces = rows.workspaces ?? ctx.workspaces.list.getSnapshot().items
+    const source = { ...rows, workspaces, untitled: ctx.locale.bind('workspace')('session.untitled') }
     const scope = state.rows ? undefined : state.scope
-    if (recent) return { ...recentSidebarRows({ ...rows, workspaces }, recent, scope), open: state.browser.open }
+    if (recent) return { ...recentSidebarRows(source, recent, scope), open: state.browser.open }
     // 只取渲染后的分组次序，成员仍取完整列表，避免「显示更多」截断结果。
     const order = Array.from(document.querySelectorAll('[data-row-key^="workspace:"]'), el => el.dataset.rowKey.slice(10))
     if (order.length) state.order = order
-    const data = sidebarRows({ ...rows, workspaces }, state.order ?? [], scope)
+    const data = sidebarRows(source, state.order ?? [], scope)
     const { actions, startSession, open, notifyArchivedNotOpenable } = state.browser
     function expand(id, value) {
       if (state.view.groupBy === 'flat') actions.setGroupBy('workspace')

@@ -17,7 +17,7 @@ export async function createIndex(rows, signal, cache = new Map()) {
     if (signal?.aborted) return
     keys.set(row, {
       fuzzy: [row.label, initials(row.label), ...row.terms ?? []],
-      substring: [row.detail, initials(row.detail), row.path],
+      substring: [row.detail, initials(row.detail), row.path, row.kind === 'session' ? row.id : undefined],
     })
     if (performance.now() - start >= 6) {
       if (globalThis.scheduler?.yield) await globalThis.scheduler.yield()

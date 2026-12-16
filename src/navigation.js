@@ -43,11 +43,16 @@ export function sidebarRows(source, order, scope) {
   }
   const rows = sessionIds ? deriveFlat(list, sessionIds, rowState, statuses)
     : [...projects, { id: '' }].flatMap(row => members.get(row.id) ?? [])
-  const sessions = rows.filter(row => !row.blank && (!scope || scope.sessions.has(row.id))).map(row => ({
-    id: row.id, kind: 'session', label: row.title || list.byId[row.id].displayTitle || row.id,
-    detail: owners.get(row.id)?.label, project: owners.get(row.id)?.key, path: row.cwd,
-    archived: row.archived, updatedAt: row.updatedAt,
-  }))
+  const sessions = rows.filter(row => !row.blank && (!scope || scope.sessions.has(row.id))).map(row => {
+    const { id, title } = row
+    const owner = owners.get(id)
+    // 部分来源用原始 ID 代替空标题，聚合页还会给导航 ID 加上来源前缀。
+    const label = !title || title === id || id.endsWith(':' + title) ? source.untitled : title
+    return {
+      id, kind: 'session', label, detail: owner?.label, project: owner?.key, path: row.cwd,
+      archived: row.archived, updatedAt: row.updatedAt,
+    }
+  })
   const project = projects.some(row => row.id === activeGroup) ? activeGroup : undefined
   if (sessionIds && (scope || sessionIds.length !== sessionMemberIds(list).length)) {
     const visible = new Set(sessions.map(row => row.project))
@@ -76,5 +81,5 @@ export function recentSidebarRows(source, recent, scope) {
     groups.get(owner).sessionIds.push(id)
   }
   return sidebarRows({ list: { ...list, ids, byId }, workspaces: [...groups.values()], rowState,
-    groupExpansion: source.groupExpansion, ungroupedSessionIds: ids }, [], scope)
+    groupExpansion: source.groupExpansion, ungroupedSessionIds: ids, untitled: source.untitled }, [], scope)
 }

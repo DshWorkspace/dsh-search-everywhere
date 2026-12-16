@@ -20,6 +20,34 @@ test('标题、路径、拼音首字母和多词跨字段搜索，相关结果�
   assert.deepEqual(index.search('/a/b 普通'), [items[0]])
 })
 
+test('会话 ID 可按原文或连续片段查找，支持跨字段组合，不匹配其他类型的内部 ID', async () => {
+  const id = '019398dc-41ea-7131-b55b-f762702f15df'
+  const session = { kind: 'session', id: 'codex:' + id, label: '索引优化', detail: '开发项目' }
+  const other = { ...session, id: 'acp:local:41ea-7131', label: '打包' }
+  const index = await createIndex([{ kind: 'project', id, label: '开发项目' }, session, other])
+  assert.deepEqual(index.search(id), [session])
+  assert.deepEqual(index.search(session.id), [session])
+  assert.deepEqual(index.search('41EA-7131'), [session, other])
+  assert.deepEqual(index.search('开发项目 41ea 索引'), [session])
+  assert.deepEqual(index.search('41ea7131'), [])
+})
+
+test('无标题会话和用原始 ID 作标题的聚合会话均显示未命名，保留各自的导航 ID', async () => {
+  const ids = ['native-123', 'codex:thread-456']
+  const byId = Object.fromEntries(ids.map(id => [id, { id, displayTitle: id, retainedBy: {}, updatedAt: 1 }]))
+  byId[ids[1]].title = 'thread-456'
+  const source = {
+    list: { ids, byId, projectionsBySession: {} }, untitled: '未命名',
+    workspaces: [{ workspaceId: 'p', title: '项目', sessionIds: ids }],
+    rowState: { pinnedSessionIds: [], archivedSessionIds: [], archivedFilter: 'default' },
+  }
+  for (const { sessions } of [sidebarRows(source, []), recentSidebarRows(source, ids)]) {
+    const index = await createIndex(sessions)
+    assert.deepEqual(index.search('未命名').map(row => row.id), ids)
+    assert.deepEqual(index.search('thread-456').map(row => row.id), [ids[1]])
+  }
+})
+
 test('切回最近访问的会话，过滤已消失的记录，不因列表更新改变顺序', () => {
   const rows = ['old', 'new', 'else'].map((id, i) => ({ id, kind: 'session', project: i === 2 ? 'b' : 'a' }))
   const history = ['old', 'hidden', 'else']

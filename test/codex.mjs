@@ -11,6 +11,15 @@ export async function codexFixture(home, env) {
   await mkdir(cwd)
   const now = Math.floor(Date.now() / 1000)
   const project = { id: randomUUID(), name: 'CodexOnly', roots: [{ path: cwd }], createdAt: now, updatedAt: now }
+  // 让同一来源既能覆盖超长目录名，又能覆盖真实多选项的模型菜单。
+  const more = ['CloudSync', '工作区管理', 'InputSystem', 'Docs', '任务调度', 'Workspace Search',
+    'Web Preview', '桌面工具', 'Release Tools', 'Search / Directory Browser / Keyboard Navigation / Long Directory Name']
+  const projects = [project, ...more.map((name, i) => ({
+    ...project, id: randomUUID(), name, roots: [{ path: join(home, 'Projects', name.replaceAll(' / ', '/')) }],
+    updatedAt: now - i - 1,
+  }))]
+  const models = ['local-one', 'local-two', 'local-three', 'local-four', 'local-five', 'local-six',
+    'planner', 'reviewer', 'assistant']
   const thread = { id: randomUUID(), projectId: project.id, cwd, name: 'Palette history', preview: 'Palette history',
     createdAt: now, updatedAt: now, model: 'local-one', modelProvider: 'openai', source: 'cli', status: { type: 'notLoaded' } }
   env.CODEX_HOME = home
@@ -23,13 +32,13 @@ export async function codexFixture(home, env) {
     if (id === undefined) return
     const result = {
       initialize: { userAgent: 'codex-test', codexHome: home },
-      'project/list': page([project]),
+      'project/list': page(projects),
       'thread/list': page(params?.archived || params?.parentThreadId ? [] : [thread]),
       'thread/loaded/list': page([]),
       'thread/read': { thread: { ...thread, turns: [] } },
       'config/read': { config: { model: 'local-one', model_provider: 'openai' } },
       'modelProvider/list': { data: [{ id: 'openai', name: 'Test' }], defaultProviderId: 'openai' },
-      'model/list': page(['local-one', 'local-two'].map(model => ({ id: model, model, displayName: model,
+      'model/list': page(models.map(model => ({ id: model, model, displayName: model,
         defaultReasoningEffort: 'low', supportedReasoningEfforts: ['low', 'high'].map(reasoningEffort => ({ reasoningEffort })),
       }))),
     }[method]

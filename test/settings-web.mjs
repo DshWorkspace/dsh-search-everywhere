@@ -6,7 +6,7 @@ export async function checkSettings(page, open, mode) {
   const panel = page.getByRole('dialog', { name: 'Search everywhere' })
   const input = panel.getByRole('searchbox')
   const settings = page.locator('[data-shortcut-modal="settings"]')
-  const active = panel.locator('[aria-current="page"]')
+  const active = panel.locator('[role="option"][aria-selected="true"]')
   async function find(query) {
     await open()
     await key('Shift+Tab')
@@ -117,15 +117,22 @@ export async function checkSettings(page, open, mode) {
     await dismiss()
     await find('language')
     await key('Enter')
-    await panel.getByRole('menuitem').filter({ hasText: '中文' }).click()
+    await panel.getByRole('option').filter({ hasText: '中文' }).click()
     const chinese = page.getByRole('dialog', { name: '全局搜索' })
     await page.getByRole('button', { name: '全局搜索', exact: true }).click()
     const query = chinese.getByRole('searchbox')
+    if (process.env.SNAPSHOT) {
+      for (const [name, label] of [['project', '项目'], ['model', '模型'], ['settings', '设置'], ['all', '全部']]) {
+        await chinese.getByRole('tab', { name: label }).click()
+        await chinese.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(animation => animation.finished)))
+        await chinese.screenshot({ path: '.runtime/zh-' + name + '.png' })
+      }
+    }
     await query.pressSequentially('mrskqd')
-    await chinese.locator('[aria-current="page"]').filter({ hasText: '默认思考强度' }).waitFor()
+    await chinese.locator('[role="option"][aria-selected="true"]').filter({ hasText: '默认思考强度' }).waitFor()
     await query.selectText()
     await query.pressSequentially('hhjs')
-    await chinese.locator('[aria-current="page"]').filter({ hasText: '会话加速' }).waitFor()
+    await chinese.locator('[role="option"][aria-selected="true"]').filter({ hasText: '会话加速' }).waitFor()
     await key('Enter')
     await settings.getByRole('button', { name: '会话加速' }).waitFor()
     await page.waitForFunction(() => document.activeElement.closest('[data-slot="settings.codex.history"]') !== null)
@@ -134,7 +141,7 @@ export async function checkSettings(page, open, mode) {
     await chinese.getByRole('tab', { name: '设置' }).click()
     await query.pressSequentially('language')
     await key('Enter')
-    await chinese.getByRole('menuitem').filter({ hasText: 'English' }).click()
+    await chinese.getByRole('option').filter({ hasText: 'English' }).click()
     await page.getByRole('button', { name: 'Search everywhere' }).waitFor()
   }
 }

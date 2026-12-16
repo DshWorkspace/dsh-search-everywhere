@@ -1,9 +1,14 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import {
-  Button, IconChevronRightOutlineRegular, IconSearchOutlineRegular, Input, MenuItemButton,
+  Button, IconCloseOutlineRegular, IconSearchOutlineRegular, Input,
   Modal, SegmentedTabs, Switch, Tag, modalSelector, observeComposition,
 } from '@deepseek-ai/dsh-client-ui-primitives'
+import guide from '@deepseek-ai/dsh-client-ui-agent-preset/src/client/PresetGuideDialog.module.css'
+import preset from '@deepseek-ai/dsh-client-ui-agent-preset/src/client/AgentPresetSection.module.css'
+import directory from '@deepseek-ai/dsh-client-ui-directory-picker-browse/src/client/DirectoryBrowser.module.css'
+import { Paging, Results } from './results.jsx'
+import { useResultScroll } from './result-scroll.js'
 import { createIndex, initialRows, updateRecent } from './search.js'
 import { activeModels, modelRows } from './models.js'
 import { SettingEditor } from './setting-editor.jsx'
@@ -26,28 +31,10 @@ function useModels(ctx, id) {
   }), [state, owner])
 }
 
-/** 原生对话框内按可用高度分页，查询输入保持焦点，箭头指向回车将执行的行。 */
-function pageSize() {
-  return Math.min(10, Math.max(2, Math.floor((window.innerHeight - 310) / 36)))
-}
-
-function Result({ row, active, run, t }) {
-  const caption = row.detail || (row.kind === 'project' ? row.path : '')
-  return <MenuItemButton current={active} onSelect={run}
-    shortcut={row.shortcut?.keys.length ? row.shortcut : undefined}
-    icon={active ? <IconChevronRightOutlineRegular size={16} /> : null}>
-    <span title={[row.label, row.detail, row.path].filter(Boolean).join('\n')}>
-      <Tag tone={active ? 'solid' : 'neutral'}>{t(row.archived ? 'archived' : row.selected ? 'current' : row.kind)}</Tag>
-      {' '}{row.label}{caption && ' · ' + caption}
-    </span>
-  </MenuItemButton>
-}
-
 /** 每一层独立保存查询和光标位置。返回时恢复原列表，不重新发起会话操作。 */
 export function Palette({ page, ctx, enabled, used, t, close }) {
   const { data, rows, sessionId, recent } = page
   const [view, setView] = useState(root)
-  const [size, resize] = useState(pageSize)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const alive = useRef(false)
@@ -71,7 +58,7 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
     : index.search(view.query), [view.parent, view.category, view.query, index, data, rows, recent, used])
   const at = Math.min(view.index, results.length - 1)
   const selected = results[at]
-  const start = Math.max(0, Math.floor(at / size) * size)
+  const scroll = useResultScroll(view, setView, at, results.length)
   useLayoutEffect(() => {
     alive.current = true
     // 输入栏解锁时会恢复选区，原生 Modal 只负责初次聚焦、Tab 和关闭还原。
@@ -86,13 +73,10 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
       }
     }
     document.addEventListener('focusin', keepFocus)
-    const onResize = () => resize(pageSize())
-    window.addEventListener('resize', onResize)
     composition.current = observeComposition(document)
     return () => {
       alive.current = false
       document.removeEventListener('focusin', keepFocus)
-      window.removeEventListener('resize', onResize)
       composition.current.dispose()
     }
   }, [])
@@ -119,17 +103,21 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
     flushSync(close)
     row.run()
   }
+  function currentLevel(row) {
+    // 触摸和点击可以直接选中另一行，返回时以实际打开的目标为准。
+    return { ...view, index: results.indexOf(row), offset: scroll.list.current.scrollTop }
+  }
   function drill(row) {
     if (row.kind === 'settings') return closeAndRun(row)
-    const next = { ...root, parent: view, title: row.label }
+    const next = { ...root, parent: currentLevel(row), title: row.label }
     if (row.kind === 'session') change({ ...next, menu: sessionActions(ctx, t, row) })
     else change({ ...next, items: row.items ?? projectActions(t, data, row) })
   }
   async function run(row) {
     if (!row || saving) return
     if (row.available && !row.available()) return close()
-    if (row.editor) return change({ ...root, parent: view, editor: row })
-    if (row.choices) return change({ ...root, parent: view, title: row.label, items: row.choices() })
+    if (row.editor) return change({ ...root, parent: currentLevel(row), editor: row })
+    if (row.choices) return change({ ...root, parent: currentLevel(row), title: row.label, items: row.choices() })
     if (row.items || row.archived) return drill(row)
     if (row.category) return change({ ...root, category: row.category })
     if (row.kind === 'model') {
@@ -152,8 +140,9 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
       closeAndRun(row)
     }
   }
-  function move(delta) {
-    if (results.length) setView({ ...view, index: (at + delta + results.length) % results.length })
+  function turn(direction) {
+    input.current.focus({ preventScroll: true })
+    scroll.turn(direction)
   }
   function keydown(event) {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || composition.current?.guards(event.nativeEvent)) return
@@ -171,10 +160,10 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
         if (view.parent) return
         category(categories[(categories.indexOf(view.category) + (event.shiftKey ? -1 : 1) + categories.length) % categories.length])
         break
-      case 'ArrowUp': move(-1); break
-      case 'ArrowDown': move(1); break
-      case 'PageUp': change({ ...view, index: Math.max(0, at - size) }); break
-      case 'PageDown': if (selected) change({ ...view, index: Math.min(results.length - 1, at + size) }); break
+      case 'ArrowUp': scroll.move(-1); break
+      case 'ArrowDown': scroll.move(1); break
+      case 'PageUp': turn(-1); break
+      case 'PageDown': turn(1); break
       case 'ArrowRight':
         if (!caret || field.selectionEnd !== field.value.length || !canExpand(selected)) return
         if (!event.repeat) drill(selected)
@@ -189,32 +178,39 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
     event.preventDefault()
   }
   const tabs = categories.map(value => ({ value, label: t(value === 'session' ? 'sessionTab' : value), id: prefix + value, panelId: prefix }))
-  return <Modal open title={t('open')} closeLabel={t('close')} onClose={close}
-    shortcutModal="searchEverywhere" onKeyDownCapture={keydown}
-    footer={view.editor ? null : <>
-      <Tag tone="quiet">{Math.max(0, at + 1)} / {results.length}</Tag>
-      {results.length > size && <>
-        <Button size="sm" aria-label={t('previous')} disabled={!start} onClick={() => change({ ...view, index: start - size })}>‹</Button>
-        <Button size="sm" aria-label={t('next')} disabled={start + size >= results.length} onClick={() => change({ ...view, index: start + size })}>›</Button>
-      </>}
-      {canExpand(selected) && <Button size="sm" onClick={() => drill(selected)}>{t(selected.kind === 'settings' ? 'locate' : 'more')} →</Button>}
-      <Switch checked={shift} onChange={value => enabled.set(value)} label={t('shift')} title={t('shift')} />
-      <Tag tone="quiet">{t('shift')}</Tag>
-    </>}>
+  return <Modal open title={t('open')} headless={!view.editor} closeLabel={t('close')} onClose={close}
+    className={view.editor ? preset.dialog : guide.guideDialog + ' ' + preset.dialog}
+    shortcutModal="searchEverywhere" onKeyDownCapture={keydown}>
     {view.editor ? <SettingEditor row={view.editor} t={t} back={back} locate={() => closeAndRun(view.editor)} /> : <>
-      {view.parent ? <Button size="sm" title={view.title} onClick={back}>← {t('back')}</Button>
-        : <SegmentedTabs size="sm" items={tabs} value={view.category} onChange={category} label={t('categories')} />}
-      <Input type="search" ref={input} data-modal-autofocus autoComplete="off" spellCheck={false}
-        icon={<IconSearchOutlineRegular size={16} />} aria-label={t('filter')}
-        placeholder={view.title ?? t('placeholder')} value={view.query}
-        onChange={event => change({ ...view, query: event.target.value, index: 0 })} />
-      <div id={prefix} role="tabpanel" aria-labelledby={view.parent ? undefined : prefix + view.category}>
-        {error && <span role="alert">{error}</span>}
-        {!results.length && <Tag tone="quiet">{view.category === 'model' && !models.rows.length
-          ? models.loading ? t('wait') : models.error || t('unavailable') : t('empty')}</Tag>}
-        {results.slice(start, start + size).map((row, i) =>
-          <Result key={row.kind + ':' + row.id} row={row} t={t} active={start + i === at} run={() => void run(row)} />)}
+      <header className={directory.header}>
+        <div className={guide.guideTitleRow}>
+          <h2 className={preset.title}>{t('open')}</h2>
+          <div className={guide.guideExampleHeader}>
+            <Tag tone="quiet">{t('shift')}</Tag>
+            <Switch checked={shift} onChange={value => enabled.set(value)} label={t('shift')} title={t('shift')} />
+            <Button className={guide.guideClose} aria-label={t('close')} onClick={close}>
+              <IconCloseOutlineRegular size={18} />
+            </Button>
+          </div>
+        </div>
+        <Input type="search" ref={input} data-modal-autofocus autoComplete="off" spellCheck={false}
+          icon={<IconSearchOutlineRegular size={16} />} aria-label={t('filter')}
+          aria-controls={prefix + 'results'} aria-activedescendant={at >= 0 ? prefix + at : undefined}
+          placeholder={view.title ?? t('placeholder')} value={view.query}
+          onChange={event => change({ ...view, query: event.target.value, index: 0, offset: 0 })} />
+        {view.parent ? <div className={guide.guideExampleHeader}>
+          <Button size="sm" onClick={back}>← {t('back')}</Button>
+          <span className={directory.rowName} title={view.title}>{view.title}</span>
+        </div> : <SegmentedTabs size="sm" items={tabs} value={view.category} onChange={category} label={t('categories')} />}
+      </header>
+      <div className={directory.content} id={prefix} role="tabpanel" aria-labelledby={view.parent ? undefined : prefix + view.category}>
+        {error && <span role="alert" className={directory.error}>{error}</span>}
+        {!results.length && <div className={directory.status}>{view.category === 'model' && !models.rows.length
+          ? models.loading ? t('wait') : models.error || t('unavailable') : t('empty')}</div>}
+        <Results {...{ ctx, t, prefix, data, view, results, at, scroll, run, drill, canExpand }} />
       </div>
+      <Paging hint={canExpand(selected) && t(selected.kind === 'settings' ? 'locate' : 'more')}
+        range={scroll.range} total={results.length} turn={turn} t={t} />
     </>}
   </Modal>
 }

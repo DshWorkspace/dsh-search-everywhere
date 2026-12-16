@@ -1,0 +1,113 @@
+import { memo, useMemo } from 'react'
+import {
+  Button, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconCheckOutlineRegular,
+  IconDataOutlineRegular, IconFolderCloseRegular, IconFolderOpenRegular, IconKeyboardOutlineRegular,
+  IconNewChatOutlineRegular, IconSettingsOutlineRegular, PathLabel, ShortcutKeys, Tag, relativeTime,
+} from '@deepseek-ai/dsh-client-ui-primitives'
+import directory from '@deepseek-ai/dsh-client-ui-directory-picker-browse/src/client/DirectoryBrowser.module.css'
+import menu from '@deepseek-ai/dsh-client-ui-input-trigger/src/client/MenuView.module.css'
+import model from '@deepseek-ai/dsh-client-ui-model-selection/src/client/ModelSelect.module.css'
+import workspace from '@deepseek-ai/dsh-client-ui-workspace/src/client/rows/Rows.module.css'
+
+const icons = {
+  session: IconNewChatOutlineRegular, action: IconKeyboardOutlineRegular,
+  settings: IconSettingsOutlineRegular, model: IconDataOutlineRegular,
+}
+
+/** 与原生输入候选菜单共用单一高亮。当前使用状态独立标注，不随光标移动。 */
+const Result = memo(function Result({ row, active, current, index, mixed, drillable, prefix, t, count, time, provider }) {
+  const project = row.kind === 'project'
+  const Icon = project ? row.expanded ? IconFolderOpenRegular : IconFolderCloseRegular : icons[row.kind]
+  const subtitle = row.kind === 'session' && (row.detail || row.path)
+  const hint = drillable && t(row.kind === 'settings' ? 'locate' : 'more')
+  // 翻屏时只重新格式化变化的行，不重复计算整个会话目录的相对时间。
+  let info = provider ? undefined : row.detail
+  if (project) info = t(count === 1 ? 'oneSession' : 'sessions', { n: count })
+  if (row.kind === 'session') {
+    const { unit, n } = relativeTime(row.updatedAt, Date.now())
+    info = row.updatedAt ? time('time.' + unit, { n }) : undefined
+  }
+  return <div role="presentation" className={directory.rowSeat}>
+    <button type="button" role="option" tabIndex={-1} id={prefix + index} aria-selected={active}
+      aria-current={current || undefined} data-index={index} className={active ? menu.item + ' ' + menu.active : menu.item}
+      title={[row.label, row.detail, row.path].filter(Boolean).join('\n')}>
+      <span className={menu.itemIcon} aria-hidden="true"><Icon size={14} /></span>
+      <span className={model.optionCopy}>
+        <span className={model.badgedName}>
+          <span className={workspace.title}>{row.label}</span>
+          {current && <Tag className={model.badge} tone="info"><IconCheckOutlineRegular size={12} /> {t('current')}</Tag>}
+          {row.archived && <Tag className={model.badge} tone="neutral">{t('archived')}</Tag>}
+        </span>
+        {project && row.path && <PathLabel path={row.path} />}
+        {subtitle && <span className={workspace.meta}>{subtitle}</span>}
+      </span>
+      {info && <span className={workspace.meta}>{info}</span>}
+      {row.shortcut?.keys.length > 0 && <ShortcutKeys keys={row.shortcut.keys} />}
+      {mixed && <Tag tone="quiet">{t(row.kind)}</Tag>}
+      {hint && <span className={menu.trailing} data-drill="" title={hint}>
+        <span className={menu.drill}><IconChevronRightOutlineRegular size={12} /></span>
+      </span>}
+    </button>
+  </div>
+})
+
+/** 保持查询框焦点。键盘滚动经过静止的鼠标时，不能把高亮切回鼠标下的结果。 */
+export function Results({ ctx, t, prefix, data, view, results, at, scroll, run, drill, canExpand }) {
+  const counts = useMemo(() => {
+    const total = new Map()
+    for (const row of data.sessions) total.set(row.project, (total.get(row.project) ?? 0) + 1)
+    return total
+  }, [data])
+  const time = ctx.locale.bind('workspace')
+  const mixed = !view.parent && view.category === 'all'
+  const provider = view.category === 'model' && results.length && results.every(item => item.detail === results[0].detail)
+    ? results[0].detail : undefined
+  function hover(event) {
+    const option = event.target.closest('[role="option"]')
+    if (option && (event.movementX || event.movementY)) scroll.highlight(Number(option.dataset.index))
+  }
+  function pick(event) {
+    const option = event.target.closest('[role="option"]')
+    if (!option) return
+    const row = results[Number(option.dataset.index)]
+    if (event.target.closest('[data-drill]')) drill(row)
+    else void run(row)
+  }
+  return <>
+    {provider && <div className={menu.groupTitle}>{provider}</div>}
+    <div role="listbox" id={prefix + 'results'} aria-label={t('results')} ref={scroll.list}
+      onScroll={scroll.refresh} className={menu.viewport} onMouseMove={hover}
+      onMouseDown={event => { if (event.target.closest('[role="option"]')) event.preventDefault() }} onClick={pick}>
+      {results.map((row, index) => <Result key={row.kind + ':' + row.id} row={row} index={index} prefix={prefix}
+        active={index === at} mixed={mixed} t={t} time={time} count={counts.get(row.id) ?? 0}
+        provider={provider} drillable={canExpand(row)}
+        current={row.selected || (row.kind === 'session' && row.id === data.current)
+          || (row.kind === 'project' && row.id === data.project)} />)}
+    </div>
+  </>
+}
+
+/** 计数是当前屏幕实际可见的范围，包含边缘半行。短列表无需翻页。 */
+export function Paging({ range, total, turn, t, hint }) {
+  const { first, last, previous, next } = range
+  const paging = previous || next
+  return <div className={directory.footerBar}>
+    <span role="status" className={workspace.meta}>
+      {paging ? t('range', { first: first + 1, last: last + 1, total }) : t('count', { total })}
+    </span>
+    <span className={directory.footerGap} />
+    {hint && <span className={directory.crumbSeat}>
+      <ShortcutKeys keys={['→']} /><span className={workspace.meta}>{hint}</span>
+    </span>}
+    {paging && <>
+      <Button size="sm" variant="outline" disabled={!previous} aria-label={t('previous')} aria-keyshortcuts="PageUp"
+        icon={<IconChevronLeftOutlineRegular size={14} />} onClick={() => turn(-1)}>
+        {t('previous')} <ShortcutKeys keys={['PgUp']} />
+      </Button>
+      <Button size="sm" variant="outline" disabled={!next} aria-label={t('next')} aria-keyshortcuts="PageDown"
+        onClick={() => turn(1)}>
+        {t('next')} <ShortcutKeys keys={['PgDn']} /><IconChevronRightOutlineRegular size={14} />
+      </Button>
+    </>}
+  </div>
+}

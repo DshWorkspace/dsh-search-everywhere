@@ -11,7 +11,8 @@ export const labels = {
     nextTurn: '下一轮对话', bottom: '返回会话底部', switchProject: '切换到此项目', browse: '浏览项目会话',
     newHere: '在此新建会话', openSession: '打开会话', show: '展开项目', hide: '折叠项目', new: '新建会话',
     models: '切换模型', wait: '正在加载…', failed: '操作未完成', unavailable: '当前会话没有可用模型',
-    next: '下一页', previous: '上一页',
+    next: '下一页', previous: '上一页', count: '共 {total} 条', range: '第 {first}–{last} 条，共 {total} 条',
+    results: '搜索结果', sessions: '{n} 个会话', oneSession: '1 个会话',
   },
   en: {
     open: 'Search everywhere', close: 'Close', categories: 'Search scope', all: 'All', project: 'Projects',
@@ -25,6 +26,8 @@ export const labels = {
     previousTurn: 'Previous turn', nextTurn: 'Next turn', bottom: 'Scroll to bottom', switchProject: 'Switch to project',
     browse: 'Browse project sessions', newHere: 'New session here', openSession: 'Open session',
     show: 'Expand project', hide: 'Collapse project', new: 'New session', models: 'Switch model', wait: 'Loading…',
-    failed: 'Action failed', unavailable: 'No models available for this session', next: 'Next page', previous: 'Previous page',
+    failed: 'Action failed', unavailable: 'No models available for this session',
+    next: 'Next page', previous: 'Previous page', count: '{total} results', range: '{first}–{last} of {total} results',
+    results: 'Search results', sessions: '{n} chats', oneSession: '1 chat',
   },
 }

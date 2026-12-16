@@ -1,9 +1,10 @@
+import { checkResults } from './results-web.mjs'
 import { checkSettings } from './settings-web.mjs'
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -49,7 +50,7 @@ try {
     DEEPSEEK_BASE_URL: 'http://127.0.0.1:' + server.address().port, DEEPSEEK_API_KEY: 'fixture' }
   const workspaces = {}
   const createdAt = new Date().toISOString()
-  for (const title of ['Alpha', 'Beta', '测试项目', ...Array.from({ length: 12 }, (_,i) => 'Folder ' + i)]) {
+  for (const title of ['Alpha', 'Beta', '测试项目', ...Array.from({ length: 97 }, (_, i) => 'Folder ' + i)]) {
     const path = join(home, title)
     await mkdir(path)
     workspaces[randomUUID()] = { title, path, sessionIds: [], createdAt, updatedAt: createdAt }
@@ -87,6 +88,10 @@ try {
     if (line.startsWith('dsh web: ')) { url = line.slice(9); break }
   }
   assert.ok(url)
+  if (process.env.TEST_FONT_DIR) {
+    await mkdir(join(home, '.local/share'), { recursive: true })
+    await symlink(resolve(process.env.TEST_FONT_DIR), join(home, '.local/share/fonts'))
+  }
   browser = process.env.FIREFOX_BIN
     ? await firefox.launch({ executablePath: process.env.FIREFOX_BIN, env })
     : await chromium.launch({ executablePath: process.env.CHROMIUM_BIN, env })
@@ -115,7 +120,7 @@ try {
   await project('Beta').waitFor()
   const dialog = page.getByRole('dialog', { name: 'Search everywhere' })
   const input = dialog.getByRole('searchbox')
-  const selected = dialog.locator('[aria-current="page"]')
+  const selected = dialog.locator('[role="option"][aria-selected="true"]')
   const key = name => page.keyboard.press(name)
   async function open() {
     await key('Shift')
@@ -191,6 +196,7 @@ try {
   assert.equal(await input.inputValue(), 'csxm')
   await key('Escape')
   await dialog.waitFor({ state: 'detached' })
+  await checkResults(page, dialog, open, runtime)
   await choose('expand all projects')
   await page.waitForFunction(() => !document.querySelector('[data-row-key^="workspace:"][aria-expanded="false"]'))
   await choose('collapse all projects')
@@ -200,7 +206,12 @@ try {
   await selected.waitFor()
   const activeModel = main.locator('[data-slot="conversation.input.model"] button[aria-haspopup="menu"]')
   const original = await activeModel.innerText()
+  const currentModel = dialog.getByRole('option').filter({ hasText: 'Current' })
+  await currentModel.waitFor()
   await key('ArrowDown')
+  assert.equal(await currentModel.getAttribute('aria-selected'), 'false')
+  assert.equal(await selected.count(), 1)
+  if (process.env.SNAPSHOT) await dialog.screenshot({ path: join(runtime, 'models.png') })
   await key('Enter')
   await dialog.waitFor({ state: 'detached' })
   assert.notEqual(await activeModel.innerText(), original)
@@ -260,7 +271,10 @@ try {
       assert.ok((await selected.innerText()).includes(title))
       await input.selectText()
       await input.pressSequentially('Beta')
-      assert.equal(await selected.count(), mode === 'aggregate' ? 1 : 0)
+      // 同名项目也能匹配路径和组内会话，只核对目标项目是否出现。
+      await key('Tab')
+      const beta = dialog.getByRole('option').filter({ has: page.getByText('Beta', { exact: true }) })
+      assert.equal(await beta.count(), mode === 'aggregate' ? 1 : 0)
       await key('Escape')
       if (mode === 'aggregate') {
         await button('View options').click()

@@ -36,9 +36,8 @@ export function readConversation(action) {
   area.scrollBy(0, distance ?? (delta < 0 ? -area.scrollTop : area.scrollHeight))
 }
 
-/** 使用来源自身的编辑器恢复插入位置，不重置内容和附件。 */
-export function focusInput(ctx) {
-  const id = ctx.uiWorkspace.selection.getSnapshot().sessionId
+/** 默认聚焦主会话。浮层返回时按原输入框所属会话恢复编辑器选区。 */
+export function focusInput(ctx, id = ctx.uiWorkspace.selection.getSnapshot().sessionId) {
   const scope = id && ctx.sessions.scope(id)
   if (scope) scope.get('conversation')?.input.for(scope).focus()
 }

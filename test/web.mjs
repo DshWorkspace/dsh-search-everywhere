@@ -155,6 +155,20 @@ async function checkWorkflow() {
   if (process.env.BENCH) return checkLatency(page, dialog, open, project)
   const main = page.locator('[data-slot="main"] [data-conversation-session]:visible')
   const editor = main.locator('[data-composer-input][contenteditable="true"]:visible')
+  async function checkDraftCaret() {
+    await editor.pressSequentially('Draft txt')
+    await key('ArrowLeft')
+    await key('ArrowLeft')
+    await open()
+    await key('Escape')
+    await key('e')
+    assert.equal(await editor.innerText(), 'Draft text', '退出搜索后应在草稿中间的原光标处继续输入')
+  }
+  // Firefox 的 fill 会触发没有 keyup 的组字结束事件，后续导航键会被组字保护拦下。
+  async function typeQuery(value) {
+    await input.selectText()
+    await input.pressSequentially(value)
+  }
   await editor.click()
   const reserved = await page.evaluate(() => {
     const claimed = []
@@ -188,8 +202,12 @@ async function checkWorkflow() {
   await key('Shift')
   assert.equal(await dialog.count(), 0)
   await key('Backspace')
-  await editor.pressSequentially('Draft text')
+  await checkDraftCaret()
+
+  await key('Shift+ArrowLeft')
+  await key('Shift+ArrowLeft')
   await open()
+  await input.pressSequentially('Beta')
   // 输入栏在解锁时会尝试重新聚焦编辑器。搜索处于最上层时键盘仍应留在查询框。
   await editor.evaluate(el => el.focus({ preventScroll: true }))
   assert.equal(await input.evaluate(el => el === document.activeElement), true, '后台输入栏不能抢走搜索焦点')
@@ -199,6 +217,8 @@ async function checkWorkflow() {
   }
   await key('Escape')
   assert.equal(await editor.evaluate(el => el === document.activeElement), true)
+  assert.equal(await page.evaluate(() => window.getSelection().toString()), 'te')
+  await page.keyboard.type('te')
   assert.equal(await editor.innerText(), 'Draft text')
   await button('Search everywhere').click()
   await input.waitFor()
@@ -270,23 +290,23 @@ async function checkWorkflow() {
   await choose('next project')
   await page.waitForFunction(id => document.querySelector('[data-slot="main"] [data-conversation-session]')?.dataset.conversationSession !== id, first)
   await open()
-  await input.fill(first)
+  await typeQuery(first)
   await selected.filter({ hasText: 'Alpha' }).waitFor()
   assert.ok(!(await selected.innerText()).includes(first))
   assert.ok(!(await selected.getAttribute('title')).includes(first))
   await key('Tab')
-  await input.fill('Alpha')
+  await typeQuery('Alpha')
   await selected.filter({ hasText: 'Alpha' }).waitFor()
   await key('ArrowRight')
   await dialog.getByText('Browse project sessions', { exact: true }).click()
-  await input.fill(second)
+  await typeQuery(second)
   await dialog.getByText('No results', { exact: true }).waitFor()
-  await input.fill(first)
+  await typeQuery(first)
   await selected.filter({ hasText: 'Alpha' }).waitFor()
   await key('Escape')
   await key('Escape')
   await key('Tab')
-  await input.fill(first.slice(-8).toUpperCase())
+  await typeQuery(first.slice(-8).toUpperCase())
   await selected.filter({ hasText: 'Alpha' }).waitFor()
   await key('Enter')
   await dialog.waitFor({ state: 'detached' })
@@ -307,7 +327,7 @@ async function checkWorkflow() {
       await button('Search everywhere').click()
       const title = mode === 'acp:mock' ? 'Agent history' : 'Palette history'
       if (mode !== 'acp:mock') {
-        await input.fill(codexThreadId)
+        await typeQuery(codexThreadId)
         await selected.filter({ hasText: title }).waitFor()
         await input.clear()
       }
@@ -329,7 +349,7 @@ async function checkWorkflow() {
         await open()
         await input.pressSequentially('Palette history')
         assert.equal(await selected.count(), 0)
-        await input.fill(codexThreadId)
+        await typeQuery(codexThreadId)
         await dialog.getByText('No results', { exact: true }).waitFor()
         await key('Escape')
         await choose('toggle left sidebar')
@@ -345,12 +365,14 @@ async function checkWorkflow() {
         await key('ArrowRight')
         await dialog.getByText('New session here').click()
         await main.getByText('local-one', { exact: true }).first().waitFor()
+        await checkDraftCaret()
         await choose('local-two')
         await main.getByText('local-two', { exact: true }).first().waitFor()
         await checkSettings(page, open, mode)
       } else {
         await choose(title)
         await main.getByText(/Agent One/).first().waitFor()
+        await checkDraftCaret()
         await choose('Agent Two')
         await main.getByText(/Agent Two/).first().waitFor()
       }

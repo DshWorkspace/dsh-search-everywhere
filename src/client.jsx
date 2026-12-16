@@ -56,7 +56,7 @@ export function apply(ctx) {
     const target = document.activeElement
     const sessionId = selection.getSnapshot().sessionId
     const entries = actionRows(ctx, t, actions.commands, target)
-    panel.set({ sessionId, entries, getSidebar, phase, switchProject: actions.switchProject, recent: recent.getSnapshot() })
+    panel.set({ sessionId, target, entries, getSidebar, phase, switchProject: actions.switchProject, recent: recent.getSnapshot() })
   }
   ctx.effect(() => {
     function selected() {

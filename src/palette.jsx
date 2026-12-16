@@ -13,6 +13,7 @@ import { updateRecent } from './search.js'
 import { usePaletteSearch } from './palette-search.js'
 import { SettingEditor } from './setting-editor.jsx'
 import { projectActions, sessionActions } from './actions.js'
+import { focusInput } from './reading.js'
 
 const categories = ['all', 'project', 'session', 'action', 'settings', 'model']
 const root = { category: 'all', query: '', index: 0 }
@@ -65,9 +66,17 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
     setView(next)
     input.current?.focus()
   }
+  function dismiss() {
+    // Modal 只归还 DOM 焦点，需在浏览器把行首同步给编辑器之前恢复原来的选区。
+    flushSync(close)
+    const { target } = page
+    if (target !== document.activeElement || !target?.matches('[data-composer-input]')) return
+    const id = target.closest('[data-conversation-session]')?.dataset.conversationSession
+    if (id) focusInput(ctx, id)
+  }
   function back() {
     if (view.parent) change(view.parent)
-    else close()
+    else dismiss()
   }
   function category(key) {
     change({ ...root, category: key, query: view.query })
@@ -158,7 +167,7 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
     event.preventDefault()
   }
   const tabs = categories.map(value => ({ value, label: t(value === 'session' ? 'sessionTab' : value), id: prefix + value, panelId: prefix }))
-  return <Modal open title={t('open')} headless={!view.editor} closeLabel={t('close')} onClose={close}
+  return <Modal open title={t('open')} headless={!view.editor} closeLabel={t('close')} onClose={dismiss}
     className={view.editor ? preset.dialog : guide.guideDialog + ' ' + preset.dialog}
     shortcutModal="searchEverywhere" onKeyDownCapture={keydown}>
     {view.editor ? <SettingEditor row={view.editor} t={t} back={back} locate={() => closeAndRun(view.editor)} /> : <>
@@ -168,7 +177,7 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
           <div className={guide.guideExampleHeader}>
             <Tag tone="quiet">{t('shift')}</Tag>
             <Switch checked={shift} onChange={value => enabled.set(value)} label={t('shift')} title={t('shift')} />
-            <Button className={guide.guideClose} aria-label={t('close')} onClick={close}>
+            <Button className={guide.guideClose} aria-label={t('close')} onClick={dismiss}>
               <IconCloseOutlineRegular size={18} />
             </Button>
           </div>

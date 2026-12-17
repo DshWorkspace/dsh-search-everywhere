@@ -1,4 +1,4 @@
-# DSH Search Everywhere
+# <img src="assets/search-everywhere-icon.svg" width="30" height="30" alt=""> DSH Search Everywhere
 
 在 DeepSeek Harness Web 里双击 **Shift**，直接搜索项目、会话、操作、设置和模型。首页先显示最近项和常用操作，输入关键词即可搜索全部条目。支持中文、拼音首字母和英文。按 ↑ ↓ 选中，回车执行，→ 查看项目或会话的更多操作。长列表支持连续滚动，按 PageUp 或 PageDown 从当前位置翻一屏。
 

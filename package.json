@@ -1,6 +1,7 @@
 {
   "name": "dsh-search-everywhere",
   "version": "0.1.4",
+  "icon": "./assets/search-everywhere-icon.svg",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/DshWorkspace/dsh-search-everywhere.git"
@@ -17,6 +18,7 @@
     "./package.json": "./package.json"
   },
   "files": [
+    "assets/search-everywhere-icon.svg",
     "src/host.js",
     "dist/",
     "cordis.patch.yml",

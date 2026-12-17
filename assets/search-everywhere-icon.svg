@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 26 26" role="img" aria-labelledby="title">
+  <title id="title">DSH Search Everywhere</title>
+  <style>
+    :root { color: #15171c }
+    .accent { color: #315efb }
+    @media (prefers-color-scheme: dark) {
+      :root { color: #f4f5f7 }
+      .accent { color: #7ea5ff }
+    }
+  </style>
+  <g fill="none" stroke="currentColor">
+    <circle cx="11.25" cy="11.25" r="7.75" stroke-width="2.1"/>
+    <path d="m17 17 5.25 5.25" stroke-width="3" stroke-linecap="round"/>
+  </g>
+  <path class="accent" fill="currentColor" d="M10.64 7.15a.83.83 0 0 1 1.22 0l3.71 4a.75.75 0 0 1-.55 1.26H13.3v2.15a.8.8 0 0 1-.8.8H10a.8.8 0 0 1-.8-.8v-2.15H7.48a.75.75 0 0 1-.55-1.26Z"/>
+</svg>

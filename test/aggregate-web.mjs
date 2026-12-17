@@ -36,8 +36,28 @@ export async function checkAggregate(page, project) {
     await page.getByRole('button', { name: 'Search everywhere', exact: true }).click()
     await input.fill(codexThreadId)
     await dialog.getByText('No results').waitFor()
+    await input.fill('history')
+    const selected = dialog.getByRole('option', { selected: true })
+    await option('Agent history').waitFor({ timeout: 15000 })
+    const before = await selected.getAttribute('title')
+    // 最终结果正确也可能在等待下一批目录时短暂清空，逐次检查列表提交。
+    const observed = await dialog.getByRole('listbox').evaluateHandle(list => {
+      const gaps = []
+      const observer = new MutationObserver(() => {
+        if (!list.textContent.includes('Agent history')) gaps.push(list.parentElement.innerText)
+      })
+      observer.observe(list, { childList: true })
+      return { gaps, observer }
+    })
     gate.resolve()
     await option('Palette history').waitFor({ timeout: 15000 })
+    assert.deepEqual(await observed.evaluate(({ gaps, observer }) => {
+      observer.disconnect()
+      return gaps
+    }), [], '补齐来源时不能移除已有的会话')
+    assert.equal(await selected.getAttribute('title'), before)
+    await input.fill(codexThreadId)
+    await selected.filter({ hasText: 'Palette history' }).waitFor()
     await input.fill(codexThreadId.slice(0, 8))
     await option('Retired example').waitFor()
     await dialog.getByRole('option', { selected: true }).filter({ hasText: 'Palette history' }).waitFor()

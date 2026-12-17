@@ -2,7 +2,7 @@ import { observeContributions } from './providers.js'
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { menuActions } from './actions.js'
 import { activeModels, modelRows } from './models.js'
-import { createIndex, initialRows } from './search.js'
+import { createIndex, initialRows, refreshMatches } from './search.js'
 import { settingsRows } from './settings.js'
 
 const none = () => null
@@ -60,24 +60,26 @@ function useModels(ctx, id, source, extra) {
 }
 
 // 会话目录和模型目录在不同时间就绪。为同一批候选建一次索引，用户连续输入只改变查询词。
-function useMatches(entries, query) {
+function useMatches(entries, { query, category, parent }) {
   const [prepared, setPrepared] = useState(null)
   const cache = useMemo(() => new Map(), [])
   const searchable = query.trim() && entries.length ? entries : null
+  // 同一层补齐来源时，已完成的索引仍可响应输入。切换分类或进入子菜单不能借用旧范围的命中。
+  const active = searchable && prepared?.category === category && prepared?.parent === parent ? prepared : null
   useEffect(() => {
-    if (!searchable || searchable === prepared?.entries) return
+    if (!searchable || searchable === active?.entries) return
     const controller = new AbortController()
     createIndex(searchable, controller.signal, cache).then(index => {
-      if (!controller.signal.aborted) setPrepared({ entries: searchable, index })
+      if (!controller.signal.aborted) setPrepared({ entries: searchable, index, category, parent })
     })
     return () => controller.abort()
-  }, [searchable, cache, prepared])
+  }, [searchable, cache, active, category, parent])
+  const matches = useMemo(() => active?.index.search(query) ?? null, [active, query])
   return useMemo(() => {
     if (!searchable) return entries
-    if (prepared?.entries === entries) return prepared.index.search(query)
-    // 新范围尚未准备好时，不允许回车执行旧范围的首项。
-    return null
-  }, [entries, query, prepared, searchable])
+    if (!matches?.length || active.entries === entries) return matches
+    return refreshMatches(matches, entries)
+  }, [entries, matches, active, searchable])
 }
 
 /** 当前打开周期内的目录快照。只在需要完整成员时读取，首页不创建每个会话的操作闭包。 */
@@ -116,12 +118,13 @@ export function usePaletteSearch(ctx, page, view, used, t) {
   const workspaces = useSyncExternalStore(observe ? ctx.workspaces.list.subscribe : idle, observe ? ctx.workspaces.list.getSnapshot : none)
   const source = useMemo(() => directoryFor(page, directory), [page, phase, directory, sessions, workspaces])
   const [loaded, setLoaded] = useState(null)
-  const data = loaded?.source === source ? loaded.data : null
+  // 同一个目录的会话和工作区可能分批更新。完整投影就绪后整体替换，避免中途退回首页摘要。
+  const data = loaded && loaded.directory === directory && (phase || directory) ? loaded.data : null
   useEffect(() => {
-    if (!browsing || data || (!phase && !directory)) return
-    const timer = setTimeout(() => setLoaded({ source, data: source.directory() }), 0)
+    if (!browsing || loaded?.source === source || (!phase && !directory)) return
+    const timer = setTimeout(() => setLoaded({ source, directory, data: source.directory() }), 0)
     return () => clearTimeout(timer)
-  }, [source, browsing, data, phase, directory])
+  }, [source, browsing, loaded, phase, directory])
 
   let scope
   if (view.choose) scope = parent.category
@@ -165,7 +168,7 @@ export function usePaletteSearch(ctx, page, view, used, t) {
     if (category === 'session') return data.sessions
     return [...data.projects, ...data.sessions, ...actions, ...preferences, ...models.rows]
   }, [category, home, all, phase, target, sessionMenu, projectMenu, view.items, view.choose, view.memberOf, view.editor, directory, extra, source, data, models.rows, preferences, page, used])
-  const matches = useMatches(entries, query)
+  const matches = useMatches(entries, view)
   return {
     data: home || !data ? source.recent : data,
     directory: source.directory, models, home, results: matches ?? empty,

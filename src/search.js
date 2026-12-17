@@ -79,6 +79,19 @@ export async function createIndex(rows, signal, cache = new Map()) {
   }
 }
 
+/** 索引刷新期间只保留仍在清单里的命中，菜单和来源的旧回调可能已释放。 */
+export function refreshMatches(matches, entries) {
+  const key = row => row.kind + ':' + row.id
+  const current = new Map()
+  for (const row of entries) current.set(key(row), row)
+  return matches.map(row => current.get(key(row))).filter((row, i) => {
+    const hit = matches[i]
+    // 同一个菜单 ID 可能从「标记未读」切换为「标记已读」。检索文本失效时等新索引判定。
+    return row === hit || row && row.label === hit.label && row.detail === hit.detail && row.path === hit.path
+      && (!hit.terms || hit.terms.every(term => row.terms?.includes(term)))
+  })
+}
+
 /** 访问顺序不受流式回复、标题修改和后台会话活动影响。 */
 export function updateRecent(recent, id) {
   if (!id || recent[0] === id) return recent

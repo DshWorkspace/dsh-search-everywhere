@@ -2,7 +2,7 @@ import './providers.test.mjs'
 import './paging.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createIndex, initialRows, updateRecent } from '../src/search.js'
+import { createIndex, initialRows, refreshMatches, updateRecent } from '../src/search.js'
 import { shiftGesture } from '../src/keyboard.js'
 import { recentSidebarRows, sidebarRows, adjacent } from '../src/navigation.js'
 import { settingsRows } from '../src/settings.js'
@@ -223,7 +223,19 @@ test('同名项目与会话按目标和原生权限区分，切换菜单状态�
   index.search('标记未读')[0].select()
   actions.session = [{ ...mark, label: 'Mark as read', icon: { key: 'workspace.markRead' } }]
   assert.deepEqual(sessionMenu.rows().map(row => row.label), ['将当前会话标为已读'])
+  assert.deepEqual(refreshMatches(index.search('标记未读'), sessionMenu.rows()), [], '原生菜单复用 ID 后不能执行相反操作')
   assert.deepEqual(selected, [['p', 'workspace.rename/rename'], ['s', 'session.rename/rename'], ['s', 'session.read-state/mark']])
+})
+
+test('等待新索引时保留命中顺序和最新回调，移除已撤销的候选', async () => {
+  const first = { kind: 'action', id: 'a', label: 'Launch', run: () => assert.fail('旧操作已释放') }
+  const second = { ...first, id: 'b' }
+  const removed = { ...first, id: 'c' }
+  const index = await createIndex([first, second, removed])
+  const next = { ...first, run: () => 'new' }
+  const matches = refreshMatches(index.search('launch'), [second, next, { ...removed, kind: 'model' }])
+  assert.deepEqual(matches, [next, second])
+  assert.equal(matches[0].run(), 'new')
 })
 
 test('同名页面由真实注册 ID 区分，卸载后旧结果不能误开另一个页面', () => {

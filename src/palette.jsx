@@ -102,7 +102,7 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
       // 最近项目只带摘要，进入操作菜单后再取完整成员和树形展开状态。
       const directory = getDirectory()
       const project = directory.projects.find(item => item.id === row.id)
-      if (project) change({ ...next, target: project, items: projectActions(t, directory, project) })
+      if (project) change({ ...next, target: project, items: projectActions(t, directory, project, page.switchProject) })
     }
   }
   async function run(row) {

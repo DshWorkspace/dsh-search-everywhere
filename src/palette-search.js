@@ -87,7 +87,12 @@ function directoryFor(page, provider) {
     const data = page.getSidebar(recent, provider)
     if (!data) return blank
     for (const row of data.sessions) row.run = () => row.archived ? data.notifyArchivedNotOpenable() : data.open(row.id)
-    for (const row of data.projects) row.run = () => page.switchProject(directory(), row)
+    // 首页的项目只有摘要，执行默认操作时才读取完整目录。
+    for (const row of data.projects) row.run = () => {
+      const full = directory()
+      full.expand(row.id, true)
+      full.startSession(row.id)
+    }
     return data
   }
   function directory() {

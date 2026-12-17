@@ -95,12 +95,12 @@ export function actionRows(ctx, t, commands, target) {
 }
 
 /** 二级项目操作使用原始工作区 ID，即使标题、路径相同也不会串到其他项目。 */
-export function projectActions(t, data, project) {
+export function projectActions(t, data, project, switchProject) {
   const { id } = project
   return [
-    action(t, 'switchProject', project.run),
+    action(t, 'switchProject', () => switchProject(data, project)),
     { ...action(t, 'browse'), memberOf: id },
-    action(t, 'newHere', () => { data.expand(id, true); data.startSession(id) }),
+    action(t, 'newHere', project.run),
     action(t, project.expanded ? 'hide' : 'show', () => data.expand(id, !project.expanded)),
   ]
 }

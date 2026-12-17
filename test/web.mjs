@@ -1,5 +1,6 @@
 import { checkAggregate } from './aggregate-web.mjs'
 import { checkLatency } from './latency-web.mjs'
+import { checkMobile } from './mobile-web.mjs'
 import { checkResults } from './results-web.mjs'
 import { checkSettings } from './settings-web.mjs'
 import { checkActions } from './actions-web.mjs'
@@ -12,7 +13,7 @@ import { createServer } from 'node:http'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
-import { chromium, firefox } from 'playwright-core'
+import { chromium, devices, firefox } from 'playwright-core'
 import { codexFixture, codexThreadId } from './codex.mjs'
 import pkg from '../package.json' with { type: 'json' }
 
@@ -73,8 +74,9 @@ try {
     closeCodex = await codexFixture(home, env)
   }
   if (process.env.REVERSE) packages.reverse()
+  // 手机和桌面可并行验收。共享存储的硬链接变化会让另一个实例热重载插件，打断搜索。
   await promisify(execFile)(dsh, ['plugin', '--profile', 'web', 'add', ...packages,
-    '--store-dir', join(runtime, 'pnpm-store')], { env: { ...env, TMPDIR: home }, cwd: home, timeout: 120000 })
+    '--store-dir', join(home, 'pnpm-store')], { env: { ...env, TMPDIR: home }, cwd: home, timeout: 120000 })
   if (process.env.CODEX_PLUGIN) {
     const folder = join(home, 'AgentOnly')
     await mkdir(folder)
@@ -100,7 +102,11 @@ try {
   browser = process.env.FIREFOX_BIN
     ? await firefox.launch({ executablePath: process.env.FIREFOX_BIN, env })
     : await chromium.launch({ executablePath: process.env.CHROMIUM_BIN, env })
-  page = await browser.newPage({ viewport: { width: 1400, height: 900 }, locale: 'en-US' })
+  const display = process.env.MOBILE
+    ? { viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: !process.env.FIREFOX_BIN,
+      userAgent: devices['Pixel 5'].userAgent }
+    : { viewport: { width: 1400, height: 900 } }
+  page = await browser.newPage({ ...display, locale: 'en-US' })
   page.setDefaultTimeout(6000)
   page.on('pageerror', e => errors.push(e.message))
   page.on('console', async msg => {
@@ -138,7 +144,8 @@ async function checkWorkflow() {
   assert.equal(await page.getByRole('searchbox').count(), 0)
   await button('Continue').click()
   const project = label => page.locator('[data-row-key^="workspace:"]').filter({ has: page.getByText(label, { exact: true }) })
-  await project('Beta').waitFor()
+  await project('Beta').waitFor({ state: 'attached' })
+  if (process.env.MOBILE) return checkMobile(page, project)
   const dialog = page.getByRole('dialog', { name: 'Search everywhere' })
   const input = dialog.getByRole('searchbox')
   const selected = dialog.locator('[role="option"][aria-selected="true"]')

@@ -1,16 +1,20 @@
 import assert from 'node:assert/strict'
 
-// 在同一标签页比较多次呼出，计时从第二次 Shift 松开开始，排除跨进程自动化往返。
+// 从第二次 Shift 松开或抽屉按钮收到点击开始计时，排除跨进程自动化往返。
 export async function checkLatency(page, dialog, open, project) {
   const url = new URL(page.url())
   url.searchParams.set('mode', 'codex')
   await page.goto(url.href)
-  await project('CodexOnly').waitFor({ timeout: 15000 })
+  await project('CodexOnly').waitFor({ state: 'attached', timeout: 15000 })
+  await page.locator('[data-slot="main"] [data-conversation-session]:visible').first().waitFor()
   await page.waitForFunction(() => !document.querySelector('[aria-modal="true"]'))
   await page.evaluate(() => {
     let start
     window.addEventListener('keyup', e => {
       if (e.key === 'Shift') start = performance.now()
+    }, true)
+    window.addEventListener('click', e => {
+      if (e.target.closest('[data-shortcut-modal="sidebar"] button')) start = performance.now()
     }, true)
     document.addEventListener('focusin', event => {
       if (!event.target.matches('[data-shortcut-modal="searchEverywhere"] input')) return

@@ -1,6 +1,6 @@
 import { searchProviders } from './providers.js'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import { Button, IconSearchOutlineRegular, modalSelector } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconSearchOutlineRegular, closeTopModal, modalSelector } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useSyncExternalStore } from 'react'
 import { labels, locale } from './labels.js'
 import { actionRows, commands, terms } from './actions.js'
@@ -14,7 +14,7 @@ export const inject = ['slots', 'locale', 'shortcuts', 'sessions', 'workspaces',
 /** 双 Shift 和快捷键都关闭后仍能从侧栏进入并恢复偏好。 */
 function Launcher({ wide, show, t }) {
   return <Button size="sm" icon={<IconSearchOutlineRegular size={16} />} title={t('open')}
-    aria-label={t('open')} onClick={show}>{wide && t('open')}</Button>
+    aria-label={t('open')} onClick={event => show('all', event.currentTarget)}>{wide && t('open')}</Button>
 }
 
 function Overlay({ panel, ...props }) {
@@ -49,18 +49,29 @@ export function apply(ctx) {
   const providers = searchProviders()
   ctx.provide('searchEverywhere', { register: providers.register })
   const panel = createSnapshotStore(null)
+  const initials = new WeakMap()
   const enabled = createSnapshotStore(true, { persist: { name: 'dsh.search-everywhere.double-shift' } })
   const recent = createSnapshotStore([])
   const used = createSnapshotStore([])
   const { selection } = ctx.uiWorkspace
   const actions = commands(ctx, getSidebar, recent)
-  const show = category => {
-    if (document.querySelector(modalSelector) || panel.getSnapshot()) return
+  const show = (category, launcher) => {
+    if (panel.getSnapshot()) return
+    const layers = document.querySelectorAll(modalSelector)
+    if (layers.length) {
+      // 只允许抽屉自己的按钮交接唯一的模态层。让 DSH 在同一批更新里回焦并打开搜索。
+      if (layers.length !== 1 || layers[0] !== launcher?.closest('[data-shortcut-modal="sidebar"]')) return
+      closeTopModal(document)
+    }
     const target = document.activeElement
     const sessionId = selection.getSnapshot().sessionId
     const entries = actionRows(ctx, t, actions.commands, target)
-    panel.set({ sessionId, target, entries, getSidebar, phase, providers, switchProject: actions.switchProject,
-      recent: recent.getSnapshot(), models: category === 'model', showModels: () => show('model') })
+    // 反复打开同一目录时仅复用文本的拼音。旧清单释放后不再保留标题或转写。
+    const summaries = ctx.sessions.list.getSnapshot().byId
+    if (!initials.has(summaries)) initials.set(summaries, new Map())
+    panel.set({ sessionId, target, entries, getSidebar, phase, providers, initials: initials.get(summaries),
+      switchProject: actions.switchProject, recent: recent.getSnapshot(),
+      models: category === 'model', showModels: () => show('model') })
   }
   ctx.effect(() => {
     function selected() {

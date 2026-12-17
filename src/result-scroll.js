@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
+import { isMobileDevice } from '@deepseek-ai/dsh-client-ui-primitives'
 import { pageOffset, visibleRows } from './paging.js'
 
 // 行坐标和 scrollTop 使用同一个原点。保留浮点精度，避免缩放后漏掉露出半行的结果。
@@ -44,7 +45,8 @@ export function useResultScroll(view, setView, at, results) {
       return twoLines ? 52 : 34
     },
     initialRect: { width: 0, height: 600 },
-    overscan: 10,
+    // 软键盘上方可能只剩两三行，避免为屏幕外的路径和标题批量挂载测量节点。
+    overscan: isMobileDevice() ? 3 : 10,
   })
   const items = virtual.getVirtualItems()
   const extent = virtual.getTotalSize()

@@ -8,6 +8,7 @@ import directory from '@deepseek-ai/dsh-client-ui-directory-picker-browse/src/cl
 import menu from '@deepseek-ai/dsh-client-ui-input-trigger/src/client/MenuView.module.css'
 import model from '@deepseek-ai/dsh-client-ui-model-selection/src/client/ModelSelect.module.css'
 import workspace from '@deepseek-ai/dsh-client-ui-workspace/src/client/rows/Rows.module.css'
+import styles from './palette.module.css'
 
 const icons = {
   session: IconNewChatOutlineRegular, action: IconKeyboardOutlineRegular,
@@ -42,7 +43,7 @@ const Result = memo(function Result({ row, active, current, index, mixed, drilla
         {subtitle && <span className={workspace.meta}>{subtitle}</span>}
       </span>
       {info && <span className={workspace.meta}>{info}</span>}
-      {row.shortcut?.keys.length > 0 && <ShortcutKeys keys={row.shortcut.keys} />}
+      {row.shortcut?.keys.length > 0 && <ShortcutKeys className={styles.keys} keys={row.shortcut.keys} />}
       {mixed && <Tag tone="quiet">{t(row.kind)}</Tag>}
       {hint && <span className={menu.trailing} data-drill="" title={hint}>
         <span className={menu.drill}><IconChevronRightOutlineRegular size={12} /></span>
@@ -98,22 +99,22 @@ export function Results({ ctx, t, prefix, data, view, results, at, scroll, run, 
 export function Paging({ range, total, turn, t, hint }) {
   const { first, last, previous, next } = range
   const paging = previous || next
-  return <div className={directory.footerBar}>
+  return <div className={directory.footerBar + ' ' + styles.footer}>
     <span role="status" className={workspace.meta}>
       {paging ? t('range', { first: first + 1, last: last + 1, total }) : t('count', { total })}
     </span>
     <span className={directory.footerGap} />
-    {hint && <span className={directory.crumbSeat}>
+    {hint && <span className={directory.crumbSeat + ' ' + styles.keys}>
       <ShortcutKeys keys={['→']} /><span className={workspace.meta}>{hint}</span>
     </span>}
     {paging && <>
       <Button size="sm" variant="outline" disabled={!previous} aria-label={t('previous')} aria-keyshortcuts="PageUp"
         icon={<IconChevronLeftOutlineRegular size={14} />} onClick={() => turn(-1)}>
-        {t('previous')} <ShortcutKeys keys={['PgUp']} />
+        <span className={styles.keys}>{t('previous')} <ShortcutKeys keys={['PgUp']} /></span>
       </Button>
       <Button size="sm" variant="outline" disabled={!next} aria-label={t('next')} aria-keyshortcuts="PageDown"
         onClick={() => turn(1)}>
-        {t('next')} <ShortcutKeys keys={['PgDn']} /><IconChevronRightOutlineRegular size={14} />
+        <span className={styles.keys}>{t('next')} <ShortcutKeys keys={['PgDn']} /></span><IconChevronRightOutlineRegular size={14} />
       </Button>
     </>}
   </div>

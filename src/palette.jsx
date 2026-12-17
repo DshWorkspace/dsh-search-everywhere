@@ -8,6 +8,7 @@ import {
 import guide from '@deepseek-ai/dsh-client-ui-agent-preset/src/client/PresetGuideDialog.module.css'
 import preset from '@deepseek-ai/dsh-client-ui-agent-preset/src/client/AgentPresetSection.module.css'
 import directory from '@deepseek-ai/dsh-client-ui-directory-picker-browse/src/client/DirectoryBrowser.module.css'
+import styles from './palette.module.css'
 import { Paging, Results } from './results.jsx'
 import { useResultScroll } from './result-scroll.js'
 import { updateRecent } from './search.js'
@@ -36,9 +37,21 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
   const scroll = useResultScroll(view, setView, at, results)
   useLayoutEffect(() => {
     alive.current = true
+    const dialog = input.current.closest('[role="dialog"]')
+    // 手机软键盘可能只缩小可视视口。跟随浏览器平移，用户捏合缩放时保留原布局。
+    const viewport = window.visualViewport
+    function fitKeyboard() {
+      if (viewport.scale !== 1) return
+      dialog.style.setProperty('--search-height', viewport.height + 'px')
+      dialog.style.setProperty('--search-top', viewport.offsetTop + 'px')
+    }
+    if (viewport) {
+      fitKeyboard()
+      viewport.addEventListener('resize', fitKeyboard)
+      viewport.addEventListener('scroll', fitKeyboard)
+    }
     // 输入栏解锁时会恢复选区，原生 Modal 只负责初次聚焦、Tab 和关闭还原。
     // 仅当前景仍属于搜索对话框时，阻止后台控件取走随后的输入。
-    const dialog = input.current.closest('[role="dialog"]')
     const keepFocus = event => {
       if (dialog.contains(event.target)) return
       const top = [...document.querySelectorAll(modalSelector)].at(-1)
@@ -51,6 +64,8 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
     composition.current = observeComposition(document)
     return () => {
       alive.current = false
+      viewport?.removeEventListener('resize', fitKeyboard)
+      viewport?.removeEventListener('scroll', fitKeyboard)
       document.removeEventListener('focusin', keepFocus)
       composition.current.dispose()
     }
@@ -175,11 +190,11 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
   }
   const tabs = categories.map(value => ({ value, label: t(value === 'session' ? 'sessionTab' : value), id: prefix + value, panelId: prefix }))
   return <Modal open title={t('open')} headless={!view.editor} closeLabel={t('close')} onClose={dismiss}
-    className={view.editor ? preset.dialog : guide.guideDialog + ' ' + preset.dialog}
+    className={view.editor ? preset.dialog : guide.guideDialog + ' ' + preset.dialog + ' ' + styles.dialog}
     shortcutModal="searchEverywhere" onKeyDownCapture={keydown}>
     {view.editor ? <SettingEditor row={view.editor} t={t} back={back} locate={() => closeAndRun(view.editor)} /> : <>
       <header className={directory.header}>
-        <div className={guide.guideTitleRow}>
+        <div className={guide.guideTitleRow + ' ' + styles.title}>
           <h2 className={preset.title}>{t('open')}</h2>
           <div className={guide.guideExampleHeader}>
             <Tag tone="quiet">{t('shift')}</Tag>

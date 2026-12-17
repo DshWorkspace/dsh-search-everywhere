@@ -45,6 +45,7 @@ export async function codexFixture(home, env) {
       'thread/turns/list': page([]),
       'thread/read': { thread: { ...threads.find(item => item.id === params?.threadId), turns: [] } },
       'config/read': { config: { model: 'local-one', model_provider: 'openai' } },
+      'permissionProfile/list': page([{ id: ':read-only', allowed: true }]),
       'modelProvider/list': { data: [{ id: 'openai', name: 'Test' }], defaultProviderId: 'openai' },
       'model/list': page(models.map(model => ({ id: model, model, displayName: model,
         defaultReasoningEffort: 'low', supportedReasoningEfforts: ['low', 'high'].map(reasoningEffort => ({ reasoningEffort })),

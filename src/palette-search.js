@@ -60,9 +60,8 @@ function useModels(ctx, id, source, extra) {
 }
 
 // 会话目录和模型目录在不同时间就绪。为同一批候选建一次索引，用户连续输入只改变查询词。
-function useMatches(entries, { query, category, parent }) {
+function useMatches(entries, { query, category, parent }, cache) {
   const [prepared, setPrepared] = useState(null)
-  const cache = useMemo(() => new Map(), [])
   const searchable = query.trim() && entries.length ? entries : null
   // 同一层补齐来源时，已完成的索引仍可响应输入。切换分类或进入子菜单不能借用旧范围的命中。
   const active = searchable && prepared?.category === category && prepared?.parent === parent ? prepared : null
@@ -168,7 +167,7 @@ export function usePaletteSearch(ctx, page, view, used, t) {
     if (category === 'session') return data.sessions
     return [...data.projects, ...data.sessions, ...actions, ...preferences, ...models.rows]
   }, [category, home, all, phase, target, sessionMenu, projectMenu, view.items, view.choose, view.memberOf, view.editor, directory, extra, source, data, models.rows, preferences, page, used])
-  const matches = useMatches(entries, view)
+  const matches = useMatches(entries, view, page.initials)
   return {
     data: home || !data ? source.recent : data,
     directory: source.directory, models, home, results: matches ?? empty,

@@ -1,0 +1,93 @@
+.footer button .keys {
+  display: contents;
+}
+
+/* 窄屏和横屏手机给软键盘上方的结果留出空间，翻页仍使用原生按钮和可访问名称。 */
+@media (max-width: 520px), (max-height: 440px) {
+  .dialog.dialog {
+    container-type: size;
+    position: fixed;
+    top: calc(var(--search-top, 0px) + 8px);
+    width: min(720px, 100% - 16px);
+    height: calc(var(--search-height, 100dvh) - 16px);
+  }
+
+  .dialog header {
+    gap: 6px;
+    padding: 8px 10px;
+  }
+
+  .dialog .title {
+    gap: 4px;
+  }
+
+  .title h2 {
+    font-size: clamp(13px, 4.1vw, 16px);
+  }
+
+  .dialog .title > div {
+    gap: 4px;
+    margin: 0;
+    flex-wrap: nowrap;
+  }
+
+  .dialog [role="tab"] {
+    padding: 0;
+    font-size: clamp(11px, 3.25vw, 14px);
+  }
+
+  .dialog [role="tabpanel"] {
+    padding: 6px;
+  }
+
+  .dialog [role="option"] {
+    min-height: 44px;
+  }
+
+  .dialog [data-drill] {
+    align-self: stretch;
+    justify-content: center;
+    width: 40px;
+    margin: -6px -8px -6px auto;
+  }
+
+  .dialog .footer {
+    padding: 6px 10px;
+  }
+
+  .footer button {
+    min-width: 40px;
+    height: 36px;
+  }
+
+  .dialog .keys,
+  .footer button .keys {
+    display: none;
+  }
+
+  /* 横屏键盘可能只留下一百多像素，把搜索框、分类和关闭按钮放到同一行。 */
+  @container (max-height: 260px) and (min-width: 520px) {
+    .dialog header {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(284px, 1.6fr) auto;
+      align-items: center;
+      padding-block: 4px;
+    }
+
+    .dialog .title {
+      grid-area: 1 / 3;
+    }
+
+    .title h2 {
+      display: none;
+    }
+
+    .dialog [role="tab"] {
+      font-size: 11px;
+    }
+
+    .dialog .footer {
+      padding-block: 2px;
+    }
+  }
+}

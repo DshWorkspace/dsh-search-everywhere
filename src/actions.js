@@ -4,6 +4,7 @@ import { focusInput, readConversation } from './reading.js'
 
 const aliases = {
   new: ['新会话', 'new chat'], models: ['换模型', 'model picker'],
+  reveal: ['定位', '侧栏', '侧边栏', '定位当前会话', 'Select In', 'Reveal in Sidebar'],
   expand: ['打开分组'], collapse: ['收起当前项目'], expandAll: ['全部展开'], collapseAll: ['全部折叠', '收起全部'],
   previousProject: ['上个工作区'], nextProject: ['下个工作区'], previousSession: ['上个对话'], nextSession: ['下个对话'],
   renameSession: ['改名会话', '会话改名', '重命名会话', 'rename session'],
@@ -24,7 +25,7 @@ export function terms(key) {
 }
 
 /** 每次执行直接快捷键时读取当前目标，不能复用上一次打开面板时的会话。 */
-export function commands(ctx, getSidebar, recent) {
+export function commands(ctx, getSidebar, recent, reveal) {
   function switchProject(data, project) {
     const available = data.sessions.filter(row => row.project === project.id && !row.archived)
     const members = new Map(available.map(row => [row.id, row]))
@@ -64,6 +65,7 @@ export function commands(ctx, getSidebar, recent) {
       for (const row of data.projects) data.expand(row.id, value)
     }
   }
+  commands.reveal = reveal
   return { commands, switchProject }
 }
 

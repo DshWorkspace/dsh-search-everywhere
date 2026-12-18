@@ -45,7 +45,7 @@ function register(ctx, key, t, run) {
 export function apply(ctx) {
   ctx.effect(() => ctx.locale.register(locale, labels))
   const t = ctx.locale.bind(locale)
-  const { read: getSidebar, phase } = sidebar(ctx)
+  const { read: getSidebar, phase, reveal } = sidebar(ctx, t)
   const providers = searchProviders()
   ctx.provide('searchEverywhere', { register: providers.register })
   const panel = createSnapshotStore(null)
@@ -54,7 +54,7 @@ export function apply(ctx) {
   const recent = createSnapshotStore([])
   const used = createSnapshotStore([])
   const { selection } = ctx.uiWorkspace
-  const actions = commands(ctx, getSidebar, recent)
+  const actions = commands(ctx, getSidebar, recent, reveal)
   const show = (category, launcher) => {
     if (panel.getSnapshot()) return
     const layers = document.querySelectorAll(modalSelector)

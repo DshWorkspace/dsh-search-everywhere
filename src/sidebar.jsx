@@ -1,7 +1,10 @@
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import { cloneElement, createElement, isValidElement, useLayoutEffect } from 'react'
-import { orderByRecency, reconcileManualOrder, sessionMemberIds } from '@deepseek-ai/dsh-client-ui-workspace/src/client/tree.ts'
+import { cloneElement, createElement, isValidElement, useLayoutEffect, useSyncExternalStore } from 'react'
+import {
+  currentRowSessionId, orderByRecency, reconcileManualOrder, sessionMemberIds, visibleSessionIds,
+} from '@deepseek-ai/dsh-client-ui-workspace/src/client/tree.ts'
 import { recentSidebarRows, sidebarRows } from './navigation.js'
+import { RevealButton } from './reveal.jsx'
 
 const slot = 'sidebar.workspaces'
 
@@ -9,12 +12,22 @@ const slot = 'sidebar.workspaces'
 // 避免把隐藏来源重新列出，也避免在流式更新时遍历整个目录。
 function observeList(Native, state, ctx) {
   return function ObserveRows(rows) {
+    // 来源插件可能在浏览器外层筛选。等最终列表到达再判断，折叠和「显示更多」不影响成员资格。
+    const request = state.request.getSnapshot()
+    const locating = request && rows.revealSessionId === request.id && rows.onSessionRevealed === request.done
+    const { archivedSessionIds, archivedFilter } = rows.rowState
+    const hidden = locating && ((rows.sessionIds && !rows.sessionIds.includes(request.id))
+      || !visibleSessionIds(rows.list, archivedSessionIds, archivedFilter).includes(request.id))
     useLayoutEffect(() => {
+      if (hidden && state.request.getSnapshot() === request) {
+        request.done()
+        ctx.contextMenus.notify(state.t('hiddenSession'), false)
+      }
       state.rows = rows
       // 卸载时同一批服务可能已被释放，只在活动视图中读取所属清单。
       state.filtered = !rows.sessionIds && (rows.list.ids.length !== ctx.sessions.list.getSnapshot().ids.length
         || rows.workspaces.length !== ctx.workspaces.list.getSnapshot().items.length)
-    }, [rows])
+    }, [rows, hidden, request])
     useLayoutEffect(() => () => {
       const last = state.rows
       if (!last) return
@@ -27,31 +40,41 @@ function observeList(Native, state, ctx) {
       } : undefined
     }, [])
     // 与工作区浏览器一样透传列表的返回结构，外层排序和归档插件需要读到原生分区。
-    return Native(rows)
+    return Native(hidden ? { ...rows, revealSessionId: undefined } : rows)
   }
 }
 
 /** 从原生浏览器的最终列表取得已筛选的会话和工作区。保留原有属性，让其他插件继续筛选和排序。 */
 function observeBrowser(Native, state, ctx) {
   const wrappers = new WeakMap()
-  function visit(node) {
-    if (Array.isArray(node)) return node.map(visit)
+  function visit(node, request, browser) {
+    if (Array.isArray(node)) return node.map(child => visit(child, request, browser))
     if (!isValidElement(node)) return node
     const { type, props, key } = node
+    if (browser.wide && Object.hasOwn(props, 'data-sidebar-workspace-header')) {
+      // 原生视图菜单和添加按钮共用定宽容器，准星放在搜索框与容器之间。
+      const [title, search, ...actions] = props.children
+      return cloneElement(node, {}, title, search,
+        <RevealButton label={state.t('reveal')} onClick={state.reveal} request={request} browser={browser} />, ...actions)
+    }
     if (typeof type === 'function') {
       const list = props.rowState && props.list && props.setSessionOrder
-      const browser = props.useSessions && props.useWorkspaces && props.useStore
-      if (list || browser) {
+      const nested = props.useSessions && props.useWorkspaces && props.useStore
+      if (list || nested) {
         if (!wrappers.has(type)) {
           wrappers.set(type, list ? observeList(type, state, ctx) : observeBrowser(type, state, ctx))
         }
-        return createElement(wrappers.get(type), { ...props, key })
+        // 目录就绪后再把 ID 交给树，外层的工作区分组也能按同一请求展开原行的祖先。
+        const reveal = list && request && props.workspaceReady && props.list.phase === 'ready'
+          && { revealSessionId: request.id, onSessionRevealed: request.done }
+        return createElement(wrappers.get(type), { ...props, ...reveal, key })
       }
     }
-    const children = visit(props.children)
+    const children = visit(props.children, request, browser)
     return children === props.children ? node : cloneElement(node, {}, children)
   }
   return function SearchBrowser(props) {
+    const request = useSyncExternalStore(state.request.subscribe, state.request.getSnapshot)
     const view = props.useStore(value => value)
     const sessionsReady = props.useSessions(value => value.phase === 'ready')
     const projectsReady = props.useWorkspaces(value => value.phase === 'ready')
@@ -61,7 +84,8 @@ function observeBrowser(Native, state, ctx) {
       state.view = view
       state.phase.set(sessionsReady && projectsReady ? 'ready' : 'pending')
     }, [props, view, sessionsReady, projectsReady])
-    return visit(Native(props))
+    const tree = Native(props)
+    return request === undefined ? tree : visit(tree, request, props)
   }
 }
 
@@ -81,9 +105,25 @@ function withoutTree(ctx, state, preview, directory) {
 }
 
 /** 注册期没有侧栏时等原生入口就绪；卸载不覆盖其他插件后来设置的组件。 */
-export function sidebar(ctx) {
+export function sidebar(ctx, t) {
   let current, restore
-  const state = { phase: createSnapshotStore(null) }
+  // null 表示空闲，undefined 表示侧栏接入已撤销。
+  const request = createSnapshotStore(null)
+  const { selection } = ctx.uiWorkspace
+  // 原生搜索的 open 还会切换主视图。这里仅向列表发送一次定位，等行滚入视口后撤回。
+  function reveal() {
+    const id = currentRowSessionId(ctx.sessions.list.getSnapshot())
+    if (!id || !state.browser) return ctx.contextMenus.notify(t('noSession'), false)
+    const target = {
+      id, sessionId: selection.getSnapshot().sessionId,
+      done() {
+        if (request.getSnapshot() === target) request.set(null)
+      },
+    }
+    state.browser.expandSidebar()
+    request.set(target)
+  }
+  const state = { phase: createSnapshotStore(null), request, reveal, t }
   function sync() {
     const entry = ctx.slots.entries(slot).find(item => item.locale === 'workspace')
     if (current === entry) return
@@ -91,18 +131,25 @@ export function sidebar(ctx) {
     current = entry
     const Native = entry?.component
     if (!Native) return
+    request.set(null)
     const Browser = observeBrowser(Native, state, ctx)
     entry.component = Browser
     restore = () => {
       if (entry.component === Browser) entry.component = Native
+      // 其他插件可能仍包着旧浏览器，停用时也撤下按钮。
+      request.set(undefined)
       state.browser = state.view = state.rows = state.scope = undefined
       state.phase.set(null)
     }
   }
   ctx.effect(() => {
     const stop = ctx.slots.subscribe(slot, sync)
+    const cancel = selection.subscribe(() => {
+      const pending = request.getSnapshot()
+      if (pending && pending.sessionId !== selection.getSnapshot().sessionId) pending.done()
+    })
     sync()
-    return () => { stop(); restore?.() }
+    return () => { stop(); cancel(); restore?.() }
   })
   function read(recent, directory) {
     // 聚合搜索取完整控制器，保留当前页面的导航注入，避免绕过历史会话的打开流程。
@@ -130,5 +177,5 @@ export function sidebar(ctx) {
     }
     return { ...data, expand, startSession, open, notifyArchivedNotOpenable }
   }
-  return { read, phase: state.phase }
+  return { read, phase: state.phase, reveal }
 }

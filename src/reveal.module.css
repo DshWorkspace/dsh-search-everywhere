@@ -1,0 +1,16 @@
+.reveal.reveal {
+  flex: none;
+  width: 28px;
+  padding: 0;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* 窄侧栏优先保留搜索和操作按钮的点击区域。 */
+[data-sidebar-workspace-header]:has(.reveal) > span:first-child {
+  flex-shrink: 1;
+  text-overflow: ellipsis;
+}
+
+[data-sidebar-workspace-header] > div:has(+ .reveal) {
+  min-width: 28px;
+}

@@ -6,6 +6,8 @@ import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
 export const codexThreadId = randomUUID()
+// 定位用例需要把目标放到原生自动展开范围（前 50 个会话）之外。
+export const threadCount = process.env.REVEAL_ONLY ? 65 : Number(process.env.BENCH || 1)
 
 /** 与 DSH 原生工作区分离的测试目录。在本地套接字应答，只提供目录、模型和会话摘要。 */
 export async function codexFixture(home, env) {
@@ -26,7 +28,7 @@ export async function codexFixture(home, env) {
     createdAt: now, updatedAt: now, model: 'local-one', modelProvider: 'openai', source: 'cli', status: { type: 'notLoaded' } }
   // 归档标题可跳字匹配另一条会话的 ID 前缀，验证聚合目录中回车打开的目标。
   const archived = { ...thread, id: randomUUID(), name: 'Retired example ' + [...codexThreadId.slice(0, 8)].join('-'), archived: true }
-  const threads = Array.from({ length: Number(process.env.BENCH || 1) }, (_, i) => i === 0 ? thread : {
+  const threads = Array.from({ length: threadCount }, (_, i) => i === 0 ? thread : {
     ...thread, id: randomUUID(), name: '项目设置与会话记录检索测试 ' + i, updatedAt: now - i,
   })
   env.CODEX_HOME = home

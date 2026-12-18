@@ -4,6 +4,7 @@ import { checkMobile } from './mobile-web.mjs'
 import { checkResults } from './results-web.mjs'
 import { checkSettings } from './settings-web.mjs'
 import { checkActions } from './actions-web.mjs'
+import { checkReveal } from './reveal-web.mjs'
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -56,7 +57,7 @@ try {
   const workspaces = {}
   const createdAt = new Date().toISOString()
   for (const title of ['Alpha', 'Beta', '测试项目', ...Array.from({ length: 97 }, (_, i) => 'Folder ' + i)]) {
-    const path = join(home, title)
+    const path = join(home, process.env.REVEAL_ONLY && title === 'Folder 96' ? 'Alpha' : '', title)
     await mkdir(path)
     workspaces[randomUUID()] = { title, path, sessionIds: [], createdAt, updatedAt: createdAt }
   }
@@ -164,6 +165,7 @@ async function checkWorkflow() {
     await dialog.waitFor({ state: 'detached' })
   }
   if (process.env.AGGREGATE_ONLY) return checkAggregate(page, project)
+  if (process.env.REVEAL_ONLY) return checkReveal(page, project, choose)
   if (process.env.BENCH) return checkLatency(page, dialog, open, project)
   const main = page.locator('[data-slot="main"] [data-conversation-session]:visible')
   const editor = main.locator('[data-composer-input][contenteditable="true"]:visible')
@@ -278,6 +280,12 @@ async function checkWorkflow() {
   const history = main.locator('[data-conversation-scroll]')
   await choose('page up')
   assert.equal(await history.evaluate(el => el === document.activeElement && el.scrollTop + el.clientHeight < el.scrollHeight - 100), true)
+  const position = await history.evaluate(el => el.scrollTop)
+  const current = await main.getAttribute('data-conversation-session')
+  await choose('Select In')
+  await page.locator('[data-row-key="session:' + current + '"][aria-selected="true"]').waitFor()
+  assert.equal(await main.getAttribute('data-conversation-session'), current)
+  assert.equal(await history.evaluate(el => el.scrollTop), position)
   await choose('scroll to bottom')
   assert.equal(await history.evaluate(el => el.scrollTop + el.clientHeight >= el.scrollHeight - 2), true)
   await editor.pressSequentially('Second turn')
@@ -427,6 +435,7 @@ async function checkWorkflow() {
     const toggle = page.locator('[data-plugin-package="' + pkg.name + '"]').getByRole('switch')
     await toggle.click()
     await button('Search everywhere').waitFor({ state: 'detached' })
+    await button('Reveal current session in sidebar').waitFor({ state: 'detached' })
     await key('Shift')
     await key('Shift')
     assert.equal(await dialog.count(), 0)

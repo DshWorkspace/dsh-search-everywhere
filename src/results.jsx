@@ -15,8 +15,18 @@ const icons = {
   settings: IconSettingsOutlineRegular, model: IconDataOutlineRegular,
 }
 
+/** 窄窗优先留出命中和后文的位置，长前缀从左侧省略。悬停仍可查看完整片段。 */
+function InputSnippet({ text, query }) {
+  const start = text.toLowerCase().indexOf(query.trim().toLowerCase())
+  const line = text.replace(/[\r\n\t]/gu, ' ')
+  return <span className={workspace.meta + ' ' + styles.snippet} title={text}>
+    {start > 0 && <span dir="rtl"><bdi>{line.slice(0, start)}</bdi></span>}
+    <span>{line.slice(Math.max(0, start))}</span>
+  </span>
+}
+
 /** 与原生输入候选菜单共用单一高亮。当前使用状态独立标注，不随光标移动。 */
-const Result = memo(function Result({ row, active, current, index, mixed, drillable, prefix, t, count, time, provider, measure, total }) {
+const Result = memo(function Result({ row, active, current, index, mixed, drillable, prefix, t, count, time, provider, measure, total, query }) {
   const project = row.kind === 'project'
   const Icon = project ? row.expanded ? IconFolderOpenRegular : IconFolderCloseRegular : icons[row.kind]
   const subtitle = row.targetLabel || (row.kind === 'session' && (row.detail || row.path))
@@ -41,6 +51,7 @@ const Result = memo(function Result({ row, active, current, index, mixed, drilla
         </span>
         {project && row.path && <PathLabel path={row.path} />}
         {subtitle && <span className={workspace.meta}>{subtitle}</span>}
+        {row.snippet && <InputSnippet text={row.snippet} query={query} />}
       </span>
       {info && <span className={workspace.meta}>{info}</span>}
       {row.shortcut?.keys.length > 0 && <ShortcutKeys className={styles.keys} keys={row.shortcut.keys} />}
@@ -85,7 +96,7 @@ export function Results({ ctx, t, prefix, data, view, results, at, scroll, run, 
       {scroll.items.map(({ index, key }) => {
         const row = results[index]
         return <Result key={key} row={row} index={index} prefix={prefix} total={results.length} measure={scroll.measure}
-          active={index === at} mixed={mixed} t={t} time={time} count={counts && (counts.get(row.id) ?? 0)}
+          active={index === at} mixed={mixed} t={t} time={time} count={counts && (counts.get(row.id) ?? 0)} query={row.snippet && view.query}
           provider={provider} drillable={canExpand(row)}
           current={row.selected || (row.kind === 'session' && row.id === data.current)
             || (row.kind === 'project' && row.id === data.project)} />
@@ -96,12 +107,13 @@ export function Results({ ctx, t, prefix, data, view, results, at, scroll, run, 
 }
 
 /** 计数是当前屏幕实际可见的范围，包含边缘半行。短列表无需翻页。 */
-export function Paging({ range, total, turn, t, hint }) {
+export function Paging({ range, total, turn, t, hint, searching }) {
   const { first, last, previous, next } = range
   const paging = previous || next
   return <div className={directory.footerBar + ' ' + styles.footer}>
     <span role="status" className={workspace.meta}>
       {paging ? t('range', { first: first + 1, last: last + 1, total }) : t('count', { total })}
+      {searching && ' · ' + t('searchingInputs')}
     </span>
     <span className={directory.footerGap} />
     {hint && <span className={directory.crumbSeat + ' ' + styles.keys}>

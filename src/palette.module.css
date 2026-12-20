@@ -2,6 +2,21 @@
   display: contents;
 }
 
+.snippet {
+  display: flex;
+}
+
+.snippet > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.snippet > span[dir] {
+  flex: none;
+  max-width: 45%;
+}
+
 /* 窄屏和横屏手机给软键盘上方的结果留出空间，翻页仍使用原生按钮和可访问名称。 */
 @media (max-width: 520px), (max-height: 440px) {
   .dialog.dialog {

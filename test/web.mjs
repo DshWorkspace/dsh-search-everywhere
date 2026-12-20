@@ -77,7 +77,7 @@ try {
   if (process.env.REVERSE) packages.reverse()
   // 手机和桌面可并行验收。共享存储的硬链接变化会让另一个实例热重载插件，打断搜索。
   await promisify(execFile)(dsh, ['plugin', '--profile', 'web', 'add', ...packages,
-    '--store-dir', join(home, 'pnpm-store')], { env: { ...env, TMPDIR: home }, cwd: home, timeout: 120000 })
+    '--store-dir', join(home, 'pnpm-store'), '--ignore-scripts'], { env: { ...env, TMPDIR: home }, cwd: home, timeout: 120000 })
   if (process.env.CODEX_PLUGIN) {
     const folder = join(home, 'AgentOnly')
     await mkdir(folder)
@@ -288,7 +288,7 @@ async function checkWorkflow() {
   assert.equal(await history.evaluate(el => el.scrollTop), position)
   await choose('scroll to bottom')
   assert.equal(await history.evaluate(el => el.scrollTop + el.clientHeight >= el.scrollHeight - 2), true)
-  await editor.pressSequentially('Second turn')
+  await editor.pressSequentially('Second turn 查询显存占用 DSH')
   await button('Send message').click()
   await main.getByText('Paragraph 94', { exact: true }).nth(1).waitFor()
   await choose('previous turn')
@@ -298,6 +298,12 @@ async function checkWorkflow() {
   await choose('next turn')
   assert.ok(Math.abs(await history.evaluate(el => el.scrollTop) - secondTurn) < 3)
   const first = await main.getAttribute('data-conversation-session')
+  await open()
+  await input.fill('显存')
+  await selected.filter({ hasText: 'Second turn 查询显存占用 DSH' }).waitFor()
+  await input.fill('Paragraph 94')
+  await dialog.getByText('No results', { exact: true }).waitFor()
+  await key('Escape')
   await choose('Beta')
   await page.waitForFunction(id => [...document.querySelectorAll('[data-slot="main"] [data-conversation-session]')].some(el =>
     el.getClientRects().length && el.dataset.conversationSession !== id), first)
@@ -324,6 +330,10 @@ async function checkWorkflow() {
   await selected.filter({ hasText: 'Alpha' }).waitFor()
   await key('ArrowRight')
   await dialog.getByText('Browse project sessions', { exact: true }).click()
+  await input.fill('Another project')
+  await dialog.getByText('No results', { exact: true }).waitFor()
+  await input.fill('SECOND TURN')
+  await selected.filter({ hasText: 'Second turn 查询显存占用 DSH' }).waitFor()
   await typeQuery(second)
   await dialog.getByText('No results', { exact: true }).waitFor()
   await typeQuery(first)
@@ -365,6 +375,16 @@ async function checkWorkflow() {
       assert.equal(await page.evaluate(() => globalThis.__DSH_CODEX_WEB_MODE__.mode), mode)
       await button('Search everywhere').click()
       const title = mode === 'acp:mock' ? 'Agent history' : 'Palette history'
+      await input.fill('显存')
+      const messages = mode === 'aggregate' ? ['Codex', 'ACP', 'DSH'] : [mode === 'codex' ? 'Codex' : 'ACP']
+      for (const source of messages) await dialog.getByRole('option').filter({ hasText: '查询显存占用 ' + source }).waitFor()
+      await input.fill('助手专用词')
+      await dialog.getByText('No results', { exact: true }).waitFor()
+      if (mode === 'aggregate') {
+        await input.fill('归档用户原话')
+        await selected.filter({ hasText: 'Retired example' }).getByText('Archived', { exact: true }).waitFor()
+      }
+      await input.clear()
       if (mode !== 'acp:mock') {
         await typeQuery(codexThreadId)
         await selected.filter({ hasText: title }).waitFor()

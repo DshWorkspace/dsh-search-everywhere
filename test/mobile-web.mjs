@@ -83,5 +83,25 @@ export async function checkMobile(page, workspace) {
   await drawer.getByRole('button', { name: 'Reveal current session in sidebar' }).tap()
   await draft.waitFor()
   assert.equal(await drawer.count(), 1, '抽屉已打开时不得再次切换开关')
+  // 长消息的前半段可以省略，窄屏仍须读到实际命中的词。
+  await page.keyboard.press('Escape')
+  await drawer.waitFor({ state: 'detached' })
+  const editor = page.locator('[data-slot="main"] [data-composer-input][contenteditable="true"]:visible')
+  await editor.tap()
+  await page.keyboard.insertText('检查一下后台程序的内存占用和独立显卡的显存分配')
+  await page.getByRole('button', { name: 'Send message', exact: true }).tap()
+  await page.locator('[data-slot="main"]').getByText('Paragraph 94', { exact: true }).waitFor()
+  await open()
+  await input.fill('显存')
+  const match = list.getByText('显存分配', { exact: true })
+  await match.waitFor()
+  assert.ok(await match.evaluate(element => {
+    const word = document.createRange()
+    word.setStart(element.firstChild, 0)
+    word.setEnd(element.firstChild, 2)
+    return word.getBoundingClientRect().right <= element.getBoundingClientRect().right
+  }), '命中词不能被长前缀挤出片段')
+  await match.tap()
+  await dialog.waitFor({ state: 'detached' })
   console.log('通过 DSH Web 手机抽屉、搜索和项目导航验收')
 }

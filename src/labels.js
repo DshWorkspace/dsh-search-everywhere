@@ -1,6 +1,7 @@
 export const locale = 'dsh-search-everywhere'
 export const labels = {
   zh: {
+    searchingInputs: '正在搜索用户输入…', inputError: '部分用户输入未能搜索。',
     open: '全局搜索', close: '关闭', categories: '搜索范围', all: '全部', project: '项目', session: '会话', sessionTab: '会话',
     action: '操作', model: '模型', settings: '设置', placeholder: '搜索项目、会话、设置、操作或模型',
     settingsPage: '设置页', pluginSettings: '插件配置', locate: '在设置中打开', empty: '没有匹配的结果',
@@ -21,6 +22,7 @@ export const labels = {
     results: '搜索结果', sessions: '{n} 个会话', oneSession: '1 个会话',
   },
   en: {
+    searchingInputs: 'Searching user messages…', inputError: 'Some user messages could not be searched.',
     open: 'Search everywhere', close: 'Close', categories: 'Search scope', all: 'All', project: 'Projects',
     session: 'Sessions', sessionTab: 'Chats', action: 'Actions', model: 'Models', settings: 'Settings', placeholder: 'Search everywhere',
     settingsPage: 'Settings page', pluginSettings: 'Plugin configuration', locate: 'Go to setting',

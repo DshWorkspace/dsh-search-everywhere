@@ -20,6 +20,7 @@
   "files": [
     "assets/search-everywhere-icon.svg",
     "src/host.js",
+    "src/input-search-api.js",
     "dist/",
     "cordis.patch.yml",
     "manual/"
@@ -69,5 +70,8 @@
     "playwright-core": "1.64.1",
     "use-sync-external-store": "1.6.0",
     "ws": "8.23.2"
+  },
+  "dependencies": {
+    "zod": "4.6.6"
   }
 }

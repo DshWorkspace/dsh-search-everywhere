@@ -36,14 +36,25 @@ export async function codexFixture(home, env) {
   const server = createServer()
   const sockets = new WebSocketServer({ server })
   const page = data => ({ data, nextCursor: null })
+  const messages = [
+    { type: 'agentMessage', id: 'first', text: '显存 助手专用词' },
+    { type: 'userMessage', id: 'followup', content: [{ type: 'text', text: '查询显存占用 Codex' }] },
+  ]
   sockets.on('connection', socket => socket.on('message', raw => {
     const { method, id, params } = JSON.parse(raw)
     if (id === undefined) return
+    const hits = params?.archived || params?.threadId === archived.id
+      ? [{ id: 'saved', type: 'userMessage', content: [{ type: 'text', text: '归档用户原话' }] }]
+      : messages
+    const found = hits.filter(item => (item.text ?? item.content[0].text).includes(params?.searchTerm))
     const result = {
       initialize: { userAgent: 'codex-test', codexHome: home },
       'project/list': page(projects),
       'thread/list': page(params?.parentThreadId ? [] : params?.archived ? [archived] : threads),
       'thread/loaded/list': page([]),
+      'thread/search': page(found.length ? [{ thread: { ...(params.archived ? archived : thread), historyMode: 'paginated' }, snippet: messages[0].text }] : []),
+      'thread/searchOccurrences': page(found.map(item => ({ turnId: 'turn', itemId: item.id }))),
+      'thread/items/read': page(hits.filter(item => params?.itemIds?.includes(item.id)).map(item => ({ item, turnId: 'turn' }))),
       'thread/turns/list': page([]),
       'thread/read': { thread: { ...threads.find(item => item.id === params?.threadId), turns: [] } },
       'config/read': { config: { model: 'local-one', model_provider: 'openai' } },

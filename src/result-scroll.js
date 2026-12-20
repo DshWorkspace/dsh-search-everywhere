@@ -42,7 +42,7 @@ export function useResultScroll(view, setView, at, results) {
     estimateSize: i => {
       const row = results[i]
       const twoLines = row.targetLabel || row.kind === 'project' && row.path || row.kind === 'session' && (row.path || row.detail)
-      return twoLines ? 52 : 34
+      return (twoLines ? 52 : 34) + (row.snippet ? 18 : 0)
     },
     initialRect: { width: 0, height: 600 },
     // 软键盘上方可能只剩两三行，避免为屏幕外的路径和标题批量挂载测量节点。

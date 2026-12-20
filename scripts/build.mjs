@@ -22,7 +22,7 @@ await writeFile(entry.path, entry.text.trimEnd() + meta + ' });\n')
 
 const licenses = {
   DSH: '@deepseek-ai/dsh-client-ui-workspace', 'pinyin-pro': 'pinyin-pro', fuzzysort: 'fuzzysort',
-  'use-sync-external-store': 'use-sync-external-store',
+  'use-sync-external-store': 'use-sync-external-store', zod: 'zod',
 }
 for (const [name, dir] of Object.entries(licenses)) {
   await copyFile(new URL('../node_modules/' + dir + '/LICENSE', import.meta.url),

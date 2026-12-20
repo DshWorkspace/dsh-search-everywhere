@@ -12,9 +12,17 @@ for await (const line of createInterface({ input: process.stdin })) {
   const { id, method, params } = JSON.parse(line)
   if (id === undefined) continue
   let result
-  if (method === 'initialize') result = { protocolVersion: 1, agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } } }
+  if (method === 'initialize') result = { protocolVersion: 1, _meta: { sessionRead: { supported: true } },
+    agentCapabilities: { loadSession: true, sessionCapabilities: { list: {}, options: {} } } }
+  if (method === '_session/read') {
+    for (const [role, text] of [['user', '查询显存占用 ACP'], ['agent', '助手专用词']]) {
+      const update = { sessionUpdate: role + '_message_chunk', content: { type: 'text', text } }
+      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: params.sessionId, update } }) + '\n')
+    }
+    result = {}
+  }
   if (method === 'session/list') result = { sessions: cwd ? [{ sessionId: 'example', cwd, title: 'Agent history', updatedAt: new Date().toISOString() }] : [] }
-  if (method === 'session/load') result = options()
+  if (method === 'session/load' || method === 'session/options') result = options()
   if (method === 'session/new') result = { sessionId: 'draft', ...options() }
   if (method === 'session/set_config_option') {
     currentValue = params.value

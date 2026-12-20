@@ -31,7 +31,7 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
   const composition = useRef(null)
   const prefix = useId()
   const shift = useSyncExternalStore(enabled.subscribe, enabled.getSnapshot)
-  const { results, loading, models, data, directory: getDirectory, home } = usePaletteSearch(ctx, page, view, used, t)
+  const { results, loading, models, data, directory: getDirectory, home, inputs } = usePaletteSearch(ctx, page, view, used, t)
   const at = Math.min(view.index, results.length - 1)
   const selected = results[at]
   const scroll = useResultScroll(view, setView, at, results)
@@ -216,12 +216,13 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
       </header>
       <div className={directory.content} id={prefix} role="tabpanel" aria-labelledby={view.parent ? undefined : prefix + view.category}>
         {error && <span role="alert" className={directory.error}>{error}</span>}
+        {inputs?.failed && <span role="alert" className={directory.error}>{t('inputError')}</span>}
         {view.category === 'model' && models.rows.length > 0 && models.error && <span role="alert" className={directory.error}>{models.error}</span>}
-        {!results.length && <div className={directory.status}>{loading ? t('wait') : view.category === 'model' && !models.rows.length
+        {!results.length && !inputs?.failed && <div className={directory.status}>{loading ? t('wait') : view.category === 'model' && !models.rows.length
           ? models.loading ? t('wait') : models.error || t('unavailable') : t('empty')}</div>}
         <Results {...{ ctx, t, prefix, data, view, results, at, scroll, run, drill, canExpand, home }} />
       </div>
-      <Paging hint={canExpand(selected) && t(selected.kind === 'settings' ? 'locate' : 'more')}
+      <Paging searching={inputs?.loading} hint={canExpand(selected) && t(selected.kind === 'settings' ? 'locate' : 'more')}
         range={scroll.range} total={results.length} turn={turn} t={t} />
     </>}
   </Modal>

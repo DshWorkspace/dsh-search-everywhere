@@ -4,6 +4,7 @@ import { menuActions } from './actions.js'
 import { activeModels, modelRows } from './models.js'
 import { createIndex, initialRows, refreshMatches } from './search.js'
 import { settingsRows } from './settings.js'
+import { inputSources, mergeInputs, searchInputs } from './input-search.js'
 
 const none = () => null
 const idle = () => () => {}
@@ -79,6 +80,26 @@ function useMatches(entries, { query, category, parent }, cache) {
     if (!matches?.length || active.entries === entries) return matches
     return refreshMatches(matches, entries)
   }, [entries, matches, active, searchable])
+}
+
+// 目录中的时间、名称和操作回调会随流式回复变化，只有查询范围改变才需要重新读取历史。
+function useInputMatches(providers, sessions, text, category, memberOf) {
+  const query = text.trim()
+  const scope = useMemo(() => query && sessions.length
+    ? JSON.stringify(sessions.map(({ id, archived }) => (archived ? '1' : '0') + id).sort())
+    : '', [sessions, Boolean(query)])
+  const groups = useMemo(() => scope && inputSources(providers, sessions), [scope, providers])
+  const request = useMemo(() => groups?.size ? { groups, query } : undefined, [groups, query, category, memberOf])
+  const [state, setState] = useState()
+  useEffect(() => {
+    if (!request) return
+    const controller = new AbortController()
+    const timer = setTimeout(() => {
+      void searchInputs(request.groups, query, controller.signal, result => setState({ request, ...result }))
+    }, 300)
+    return () => { clearTimeout(timer); controller.abort() }
+  }, [request])
+  return request && (state?.request === request ? state : { loading: true })
 }
 
 /** 当前打开周期内的目录快照。只在需要完整成员时读取，首页不创建每个会话的操作闭包。 */
@@ -168,9 +189,13 @@ export function usePaletteSearch(ctx, page, view, used, t) {
     return [...data.projects, ...data.sessions, ...actions, ...preferences, ...models.rows]
   }, [category, home, all, phase, target, sessionMenu, projectMenu, view.items, view.choose, view.memberOf, view.editor, directory, extra, source, data, models.rows, preferences, page, used])
   const matches = useMatches(entries, view, page.initials)
+  const inputSessions = view.memberOf ? entries : all || (!parent && category === 'session') ? data?.sessions ?? empty : empty
+  const inputs = useInputMatches(providers, inputSessions, query, category, view.memberOf)
+  const results = useMemo(() => mergeInputs(matches ?? empty, inputSessions, inputs?.snippets),
+    [matches, inputSessions, inputs?.snippets])
   return {
     data: home || !data ? source.recent : data,
-    directory: source.directory, models, home, results: matches ?? empty,
-    loading: (browsing && (!data || phase === 'pending')) || matches === null || (!entries.length && extra.loading),
+    directory: source.directory, models, home, results, inputs,
+    loading: (browsing && (!data || phase === 'pending')) || matches === null || (!entries.length && extra.loading) || inputs?.loading,
   }
 }

@@ -1,4 +1,5 @@
 import { searchProviders } from './providers.js'
+import { inputSearchApi } from './input-search-api.js'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { Button, IconSearchOutlineRegular, closeTopModal, modalSelector } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useSyncExternalStore } from 'react'
@@ -48,6 +49,14 @@ export function apply(ctx) {
   const { read: getSidebar, phase, reveal } = sidebar(ctx, t)
   const providers = searchProviders()
   ctx.provide('searchEverywhere', { register: providers.register })
+  ctx.inject(['remote', 'remote.session'], async scope => {
+    await scope.remote.$mount(inputSearchApi)
+    const remote = scope.get('remote.searchEverywhereInputs')
+    scope.effect(() => providers.register({
+      id: 'dsh.inputs',
+      userInputs: ({ query, sessions, signal }) => remote.search(query, sessions.map(row => row.id), signal),
+    }))
+  })
   const panel = createSnapshotStore(null)
   const initials = new WeakMap()
   const enabled = createSnapshotStore(true, { persist: { name: 'dsh.search-everywhere.double-shift' } })

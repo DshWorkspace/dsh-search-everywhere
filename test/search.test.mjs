@@ -1,4 +1,5 @@
 import './providers.test.mjs'
+import './input-search.mjs'
 import './paging.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'

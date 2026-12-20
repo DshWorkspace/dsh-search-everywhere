@@ -54,7 +54,7 @@ export function useResultScroll(view, setView, at, results) {
   const after = Math.max(0, extent - (items.at(-1)?.end ?? 0))
   const [range, setRange] = useState({ first: 0, last: -1 })
   function highlight(index) {
-    setView(old => old.index === index ? old : { ...old, index })
+    setView(old => old.index === index && old.manual ? old : { ...old, index, manual: true })
   }
 
   function refresh() {
@@ -63,11 +63,11 @@ export function useResultScroll(view, setView, at, results) {
     setRange(old => Object.keys(next).every(key => old[key] === next[key]) ? old : next)
     if (next.last >= 0) setView(old => {
       const index = Math.max(next.head, Math.min(next.tail, old.index))
-      return index === old.index ? old : { ...old, index }
+      return index === old.index ? old : { ...old, index, manual: true }
     })
   }
 
-  // 分批到达的目录可能在高亮项前插入结果。仅在同一查询中按稳定身份恢复用户选择。
+  // 默认高亮跟随最新排名。用户已指定目标时，异步重排不能改变回车将打开的条目。
   const previous = useRef()
   useLayoutEffect(() => {
     const last = previous.current
@@ -75,7 +75,7 @@ export function useResultScroll(view, setView, at, results) {
       previous.current = undefined
     }
     if (!count) return
-    if (previous.current && last.results !== results) {
+    if (view.manual && previous.current && last.results !== results) {
       const index = results.findIndex(row => row.id === last.row.id && row.kind === last.row.kind)
       if (index >= 0 && index !== at) {
         previous.current = { ...last, results }
@@ -85,7 +85,7 @@ export function useResultScroll(view, setView, at, results) {
       }
     }
     previous.current = { category: view.category, query: view.query, parent: view.parent, results, row: results[at] }
-  }, [view.category, view.query, view.parent, results, at])
+  }, [view.category, view.query, view.parent, view.manual, results, at])
 
   // 索引重建期间空列表会把 scrollTop 截到零。等有结果、占位恢复后再恢复半行位置。
   const populated = count > 0

@@ -2,7 +2,7 @@ import { observeContributions } from './providers.js'
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { menuActions } from './actions.js'
 import { activeModels, modelRows } from './models.js'
-import { createIndex, initialRows, refreshMatches } from './search.js'
+import { continuousMatches, createIndex, initialRows, refreshMatches } from './search.js'
 import { settingsRows } from './settings.js'
 import { inputSources, mergeInputs, searchInputs } from './input-search.js'
 
@@ -191,8 +191,11 @@ export function usePaletteSearch(ctx, page, view, used, t) {
   const matches = useMatches(entries, view, page.initials)
   const inputSessions = view.memberOf ? entries : all || (!parent && category === 'session') ? data?.sessions ?? empty : empty
   const inputs = useInputMatches(providers, inputSessions, query, category, view.memberOf)
-  const results = useMemo(() => mergeInputs(matches ?? empty, inputSessions, inputs?.snippets),
-    [matches, inputSessions, inputs?.snippets])
+  const hasInputs = Boolean(inputs?.snippets?.size)
+  const direct = useMemo(() => hasInputs && matches?.length ? continuousMatches(matches, query, page.initials) : null,
+    [hasInputs, matches, query, page.initials])
+  const results = useMemo(() => mergeInputs(matches ?? empty, inputSessions, inputs?.snippets, direct),
+    [matches, inputSessions, inputs?.snippets, direct])
   return {
     data: home || !data ? source.recent : data,
     directory: source.directory, models, home, results, inputs,

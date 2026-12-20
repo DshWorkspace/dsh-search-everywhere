@@ -106,7 +106,7 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
   }
   function currentLevel(row) {
     // 触摸和点击可以直接选中另一行，返回时以实际打开的目标为准。
-    return { ...view, index: results.indexOf(row), offset: scroll.list.current.scrollTop }
+    return { ...view, index: results.indexOf(row), offset: scroll.list.current.scrollTop, manual: true }
   }
   function drill(row) {
     if (row.kind === 'settings') return closeAndRun(row)
@@ -208,7 +208,7 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
           icon={<IconSearchOutlineRegular size={16} />} aria-label={t('filter')}
           aria-controls={prefix + 'results'} aria-activedescendant={at >= 0 ? prefix + at : undefined}
           placeholder={view.title ?? t('placeholder')} value={view.query}
-          onChange={event => change({ ...view, query: event.target.value, index: 0, offset: 0 })} />
+          onChange={event => change({ ...view, query: event.target.value, index: 0, offset: 0, manual: false })} />
         {view.parent ? <div className={guide.guideExampleHeader}>
           <Button size="sm" onClick={back}>← {t('back')}</Button>
           <span className={directory.rowName} title={view.title}>{view.title}</span>

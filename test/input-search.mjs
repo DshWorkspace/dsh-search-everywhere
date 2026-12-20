@@ -3,6 +3,7 @@ import test from 'node:test'
 import { searchNativeInputs } from '../src/host.js'
 import { inputSources, mergeInputs, searchInputs } from '../src/input-search.js'
 import { searchProviders } from '../src/providers.js'
+import { continuousMatches, createIndex } from '../src/search.js'
 
 test('原生会话仅搜已授权的用户文本，排除助手、系统注入、子会话及目录外条目', async t => {
   const event = (text, kind = 'user') => ({ type: 'user/message', data: { source: { kind }, content: [{ type: 'text', text }] } })
@@ -29,7 +30,7 @@ test('原生会话仅搜已授权的用户文本，排除助手、系统注入�
   assert.deepEqual(released, read)
 })
 
-test('当次会话各自路由，原有排名优先，正文按时间排序并使用最新导航', async t => {
+test('当次会话各自路由，连续目录命中优先，正文按时间排序并使用最新导航', async t => {
   const providers = searchProviders()
   const rows = ['dsh', 'agent', 'codex', 'duplicate'].map((id, updatedAt) => ({ id, updatedAt, kind: 'session' }))
   const batch = sessions => sessions.map(({ id }) => ({ sessionId: id, snippet: 'hit ' + id }))
@@ -48,11 +49,45 @@ test('当次会话各自路由，原有排名优先，正文按时间排序并�
   assert.ok(result.failed && !result.loading)
   const run = () => {}
   const matches = [{ id: 'agent', kind: 'action' }, rows[3]]
-  const merged = mergeInputs(matches, [rows[0], { ...rows[2], run }, rows[3]], result.snippets)
+  const merged = mergeInputs(matches, [rows[0], { ...rows[2], run }, rows[3]], result.snippets, new Set(matches))
   assert.deepEqual(merged.map(row => row.id), ['agent', 'duplicate', 'codex', 'dsh'])
   assert.equal(merged[0].snippet, undefined)
   assert.equal(merged[2].run, run)
   assert.equal(merged[2].snippet, 'hit codex')
+})
+
+test('连续命中的用户输入排在跳字之前，兼有正文和跳字的会话按输入命中排序', async () => {
+  const session = (id, label, updatedAt) => ({ kind: 'session', id, label, updatedAt })
+  const title = session('title', '查看显存用量', 1)
+  const fuzzy = session('fuzzy', '显示存档', 9)
+  const both = session('both', '显示更多存档', 4)
+  const target = session('target', '排查 Windows 黑屏重启原因', 6)
+  const project = { kind: 'project', id: 'target', label: '显示项目存档' }
+  const sessions = [title, fuzzy, both, target]
+  const index = await createIndex([...sessions, project])
+  const matches = index.search('显存')
+  assert.ok(matches.includes(fuzzy) && matches.includes(both) && matches.includes(project))
+  const snippets = new Map([['both', '显存大小'], ['target', '查询显存占用'], ['title', '显存']])
+  const rows = mergeInputs(matches, sessions, snippets, continuousMatches(matches, '显存', new Map()))
+  assert.deepEqual(rows.slice(0, 3).map(row => row.id), ['title', 'target', 'both'])
+  assert.deepEqual(rows.slice(3), matches.filter(row => row === fuzzy || row === project))
+  assert.deepEqual(rows.map(row => row.snippet), ['显存', '查询显存占用', '显存大小', undefined, undefined])
+})
+
+test('原话补齐保留完整 ID、标题、ID 前缀与项目跨字段连续命中的优先级', async () => {
+  const session = { kind: 'session', detail: '开发项目', updatedAt: 1 }
+  const exact = { ...session, id: 'codex:ab', label: '旧会话' }
+  const prefix = { ...session, id: 'codex:ab12', label: '另一个会话' }
+  const title = { ...session, id: 'title', label: 'ＡＢ 更新' }
+  const fuzzy = { ...session, id: 'fuzzy', label: 'A 和 B' }
+  const input = { ...session, id: 'message', label: '新会话', updatedAt: 20 }
+  const rows = [fuzzy, input, prefix, title, exact]
+  const cache = new Map()
+  const index = await createIndex(rows, undefined, cache)
+  const query = '开发 ab'
+  const matches = index.search(query)
+  const merged = mergeInputs(matches, rows, new Map([[input.id, query]]), continuousMatches(matches, query, cache))
+  assert.deepEqual(merged.map(row => row.id), [exact.id, title.id, prefix.id, input.id, fuzzy.id])
 })
 
 test('改词取消与来源卸载均丢弃晚到的命中', async () => {

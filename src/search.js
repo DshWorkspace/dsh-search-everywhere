@@ -31,8 +31,8 @@ function rankIds(matches, query, continuousNames) {
   return matches.toSorted((a, b) => rank(a) - rank(b))
 }
 
-/** 拼音仅作为检索别名。每个索引内的项目名称和重复标题只转写一次。 */
-export async function createIndex(rows, signal, cache = new Map()) {
+/** 目录打分与连续命中判定共用字段和拼音缓存，避免两次匹配对同一个词给出不同解释。 */
+function searchKeys(row, cache) {
   function initials(text) {
     if (!text || !/\p{Script=Han}/u.test(text)) return
     if (!cache.has(text)) cache.set(text, pinyin(text, {
@@ -40,15 +40,29 @@ export async function createIndex(rows, signal, cache = new Map()) {
     }).join('').replaceAll(/\s/gu, ''))
     return cache.get(text)
   }
+  return {
+    fuzzy: [row.label, initials(row.label), ...row.terms ?? []],
+    substring: [row.detail, initials(row.detail), row.path, row.kind === 'session' ? row.id : undefined],
+  }
+}
+
+/** DSH 不公开各项分数。正文首次到达时只对目录命中禁用跳字重查，保留多词和字符归一化规则。 */
+export function continuousMatches(matches, query, cache) {
+  const index = new TextSearchIndex(matches, row => {
+    const { fuzzy, substring } = searchKeys(row, cache)
+    return { substring: [...fuzzy, ...substring] }
+  })
+  return new Set(index.search(query))
+}
+
+/** 拼音仅作为检索别名。每个索引内的项目名称和重复标题只转写一次。 */
+export async function createIndex(rows, signal, cache = new Map()) {
   // 让后续按键、切换分类和关闭先得到处理，再继续转写。统一交给 DSH 排序以保留跨批相关性。
   const keys = new Map()
   let start = performance.now()
   for (const row of rows) {
     if (signal?.aborted) return
-    keys.set(row, {
-      fuzzy: [row.label, initials(row.label), ...row.terms ?? []],
-      substring: [row.detail, initials(row.detail), row.path, row.kind === 'session' ? row.id : undefined],
-    })
+    keys.set(row, searchKeys(row, cache))
     if (performance.now() - start >= 6) {
       if (globalThis.scheduler?.yield) await globalThis.scheduler.yield()
       else await new Promise(resolve => setTimeout(resolve, 0))

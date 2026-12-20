@@ -39,6 +39,7 @@ export async function checkAggregate(page, project) {
     await input.fill('history')
     const selected = dialog.getByRole('option', { selected: true })
     await option('Agent history').waitFor({ timeout: 15000 })
+    await key('ArrowDown')
     const before = await selected.getAttribute('title')
     // 最终结果正确也可能在等待下一批目录时短暂清空，逐次检查列表提交。
     const observed = await dialog.getByRole('listbox').evaluateHandle(list => {
@@ -77,6 +78,30 @@ export async function checkAggregate(page, project) {
   await open()
   await input.fill('Retired example')
   await option('Retired example').getByText('Archived', { exact: true }).waitFor()
+  // 同一个查询先只有标题跳字命中，后到的用户原话应升至首位。显式选择后则保留回车目标。
+  const endpoint = '**/api/codex/search-inputs'
+  const selected = dialog.getByRole('option', { selected: true })
+  for (const manual of [true, false]) {
+    const messages = Promise.withResolvers()
+    await page.route(endpoint, async route => {
+      await messages.promise
+      await route.continue()
+    })
+    try {
+      await input.clear()
+      await input.fill('显存占用 Codex')
+      await selected.filter({ hasText: 'Retired example' }).waitFor()
+      if (manual) await key('ArrowDown')
+      messages.resolve()
+      const hit = option('Palette history').filter({ hasText: '查询显存占用 Codex' })
+      await hit.waitFor()
+      assert.equal(await hit.getAttribute('aria-posinset'), '1')
+      await selected.filter({ hasText: manual ? 'Retired example' : 'Palette history' }).waitFor()
+    } finally {
+      messages.resolve()
+      await page.unroute(endpoint)
+    }
+  }
   await key('Escape')
   await open()
   await input.fill('显存占用 ACP')

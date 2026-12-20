@@ -41,16 +41,20 @@ export async function searchInputs(groups, query, lifetime, publish) {
   }))
 }
 
-/** 保留原有评分、导航回调和目录命中的位置，只有新命中的会话参与追加排序。 */
-export function mergeInputs(matches, sessions, snippets) {
+/** 连续目录命中、用户原话、跳字依次展示。标题只命中跳字时，按用户原话重新参与排序。 */
+export function mergeInputs(matches, sessions, snippets, direct) {
   if (!snippets?.size) return matches
   const listed = new Set()
-  const rows = matches.map(row => {
-    if (row.kind !== 'session' || !snippets.has(row.id)) return row
-    listed.add(row.id)
-    return { ...row, snippet: snippets.get(row.id) }
-  })
-  const extra = sessions.filter(row => snippets.has(row.id) && !listed.has(row.id))
+  const rows = []
+  const fuzzy = []
+  for (const row of matches) {
+    const hit = row.kind === 'session' && snippets.has(row.id)
+    if (direct.has(row)) {
+      if (hit) listed.add(row.id)
+      rows.push(hit ? { ...row, snippet: snippets.get(row.id) } : row)
+    } else if (!hit) fuzzy.push(row)
+  }
+  const inputs = sessions.filter(row => snippets.has(row.id) && !listed.has(row.id))
     .sort((a, b) => b.updatedAt - a.updatedAt)
-  return rows.concat(extra.map(row => ({ ...row, snippet: snippets.get(row.id) })))
+  return rows.concat(inputs.map(row => ({ ...row, snippet: snippets.get(row.id) })), fuzzy)
 }

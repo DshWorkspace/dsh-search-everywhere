@@ -1,22 +1,7 @@
+import { join } from 'node:path'
+import { createInputIndex } from './input-index/service.js'
+import { nativeIndex, nativeTexts, searchable } from './input-index/native.js'
 import { inputSearchApi } from './input-search-api.js'
-
-/** 按 ID 复用 DSH 的只读快照。readSurface 会为每条冷会话再次枚举整个存储目录。 */
-async function readInput(ctx, id, term, signal, surface) {
-  const snapshot = await ctx.sessionQuery.observeSession(id, { signal, projectionMode: 'none' })
-  try {
-    const events = await snapshot.data.readEvents(0, snapshot.cursor + 1)
-    signal.throwIfAborted()
-    for (const seq of surface(events).nodes) {
-      const { type, data } = events[seq]
-      if (type !== 'user/message' || data.source.kind !== 'user') continue
-      const text = data.content.filter(block => block.type === 'text').map(block => block.text).join('')
-      const at = text.toLowerCase().indexOf(term)
-      if (at >= 0) return text.slice(Math.max(0, at - 40), at + term.length + 60)
-    }
-  } finally {
-    snapshot[Symbol.dispose]()
-  }
-}
 
 /** 原生全文索引按词匹配，会漏掉中文词中间的连续片段。只读当前可见消息，不激活 Agent。 */
 export async function* searchNativeInputs(ctx, query, sessionIds, signal, surface) {
@@ -28,12 +13,18 @@ export async function* searchNativeInputs(ctx, query, sessionIds, signal, surfac
   let items = []
   let failed = false
   let checked = 0
-  for (const { header: { id, cwd, origin } } of records) {
+  for (const { header } of records) {
+    const { id } = header
     signal.throwIfAborted()
-    if (!wanted.has(id) || cwd === undefined || origin === 'subagent' || origin === 'side' || !allowed(id)) continue
+    if (!wanted.has(id) || !searchable(header) || !allowed(id)) continue
     try {
-      const snippet = await readInput(ctx, id, term, signal, surface)
-      if (snippet) items.push({ sessionId: id, snippet })
+      const texts = await nativeTexts(ctx, id, signal, surface)
+      for (const text of texts) {
+        const at = text.toLowerCase().indexOf(term)
+        if (at < 0) continue
+        items.push({ sessionId: id, snippet: text.slice(Math.max(0, at - 40), at + term.length + 60) })
+        break
+      }
     } catch {
       signal.throwIfAborted()
       // 删除或不可读的单个会话不应遮住其他会话的结果。
@@ -50,6 +41,12 @@ export async function* searchNativeInputs(ctx, query, sessionIds, signal, surfac
 }
 
 export function apply(ctx) {
+  const owner = new AbortController()
+  const profile = ctx.get('profileContext')
+  const index = createInputIndex(profile && join(profile.dir, 'dsh-search-everywhere'), owner.signal,
+    message => ctx.logger.warn(message))
+  ctx.effect(() => () => owner.abort())
+  ctx.provide('searchEverywhereInputIndex', index)
   // 独立的第三方来源可以没有 DSH 的原生会话存储。
   ctx.inject(['loader', 'typert', 'sessionQuery', 'remoteAccess'], async scope => {
     const [{ TypertRemoteService }, { foldSurface }, { currentSessionMessageProjections }] = await Promise.all([
@@ -58,9 +55,16 @@ export function apply(ctx) {
       scope.loader.import('@deepseek-ai/dsh-session-format-catalog/message-projections'),
     ])
     const surface = events => foldSurface(events, currentSessionMessageProjections)
+    let inputs
+    scope.inject(['sessions', 'sessionPersistence'], local => {
+      const lifecycle = new AbortController()
+      inputs = nativeIndex(local, index, lifecycle.signal, surface)
+      local.effect(() => () => { inputs = undefined; lifecycle.abort() })
+    })
     class InputSearch extends TypertRemoteService {
       constructor() { super(scope, 'searchEverywhereInputs') }
       async *search(query, sessionIds, signal) {
+        if (inputs) return yield* inputs(this.ctx, query, sessionIds, signal)
         yield* searchNativeInputs(this.ctx, query, sessionIds, signal, surface)
       }
     }

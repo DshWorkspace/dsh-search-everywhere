@@ -20,6 +20,7 @@
   "files": [
     "assets/search-everywhere-icon.svg",
     "src/host.js",
+    "src/input-index/",
     "src/input-search-api.js",
     "dist/",
     "cordis.patch.yml",
@@ -48,7 +49,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "esbuild test/search.test.mjs --bundle --platform=node --format=esm --outfile=.runtime/search.test.mjs && node --test .runtime/search.test.mjs",
+    "test": "esbuild test/search.test.mjs --bundle --platform=node --format=esm --outfile=.runtime/search.test.mjs && node --test .runtime/search.test.mjs test/input-index.test.mjs",
     "test:web": "node test/web.mjs",
     "prepack": "npm run build",
     "package:plugin": "node scripts/package.mjs"

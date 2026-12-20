@@ -89,3 +89,37 @@ export async function checkLatency(page, dialog, open, project) {
   assert.equal(await query.inputValue(), '')
   await close()
 }
+
+/** 以输入事件为起点，分别记录首个和所有来源的用户原话出现在结果中的时间。 */
+export async function checkInputLatency(dialog, input) {
+  const samples = []
+  for (let i = 0; i < 20; i++) {
+    await input.clear()
+    await dialog.getByText(/查询显存占用/).first().waitFor({ state: 'detached' })
+    await dialog.evaluate(element => {
+      element.addEventListener('input', () => {
+        const start = performance.now()
+        let first
+        const observer = new MutationObserver(() => {
+          const text = element.textContent
+          const found = ['DSH', 'Codex', 'ACP'].filter(name => text.includes('查询显存占用 ' + name))
+          if (found.length) first ??= performance.now() - start
+          if (found.length === 3) {
+            observer.disconnect()
+            element.inputTimes = { first, all: performance.now() - start }
+          }
+        })
+        observer.observe(element, { subtree: true, childList: true, characterData: true })
+      }, { capture: true, once: true })
+    })
+    await input.fill(i % 2 ? '查询显存' : '显存占用')
+    for (const source of ['DSH', 'Codex', 'ACP']) {
+      await dialog.getByRole('option').filter({ hasText: '查询显存占用 ' + source }).waitFor()
+    }
+    samples.push(await dialog.evaluate(element => element.inputTimes))
+  }
+  for (const key of ['first', 'all']) {
+    const ms = samples.map(sample => sample[key]).sort((a, b) => a - b)
+    console.log('用户发言', key, { p50: ms[9], p95: ms[18] })
+  }
+}

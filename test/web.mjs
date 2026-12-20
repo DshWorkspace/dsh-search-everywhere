@@ -1,5 +1,6 @@
 import { checkAggregate } from './aggregate-web.mjs'
-import { checkLatency } from './latency-web.mjs'
+import { DatabaseSync } from 'node:sqlite'
+import { checkInputLatency, checkLatency } from './latency-web.mjs'
 import { checkMobile } from './mobile-web.mjs'
 import { checkResults } from './results-web.mjs'
 import { checkSettings } from './settings-web.mjs'
@@ -375,14 +376,34 @@ async function checkWorkflow() {
       assert.equal(await page.evaluate(() => globalThis.__DSH_CODEX_WEB_MODE__.mode), mode)
       await button('Search everywhere').click()
       const title = mode === 'acp:mock' ? 'Agent history' : 'Palette history'
+      const streams = new Set()
+      const record = response => {
+        if (response.headers()['content-type']?.startsWith('text/event-stream')) streams.add(new URL(response.url()).pathname)
+      }
+      page.on('response', record)
       await input.fill('显存')
       const messages = mode === 'aggregate' ? ['Codex', 'ACP', 'DSH'] : [mode === 'codex' ? 'Codex' : 'ACP']
       for (const source of messages) await dialog.getByRole('option').filter({ hasText: '查询显存占用 ' + source }).waitFor()
+      page.off('response', record)
+      if (mode === 'aggregate' && process.env.INPUT_BENCH) await checkInputLatency(dialog, input)
+      if (process.env.CHECK_INDEX) {
+        for (const [source, path] of [['Codex', '/api/codex/search-inputs'], ['ACP', '/api/acp/action']]) {
+          if (messages.includes(source)) assert.ok(streams.has(path), source + ' 应使用索引流')
+        }
+      }
       await input.fill('助手专用词')
       await dialog.getByText('No results', { exact: true }).waitFor()
       if (mode === 'aggregate') {
         await input.fill('归档用户原话')
         await selected.filter({ hasText: 'Retired example' }).getByText('Archived', { exact: true }).waitFor()
+        if (process.env.CHECK_INDEX) {
+          using db = new DatabaseSync(join(home, 'profiles/web/dsh-search-everywhere/inputs.sqlite'), { readOnly: true })
+          const rows = db.prepare('SELECT source, body FROM inputs').all()
+          for (const [source, term] of [['codex', '查询显存占用 Codex'], ['codex', '归档用户原话'], ['acp', '查询显存占用 ACP']]) {
+            assert.ok(rows.some(row => row.source.startsWith(source + ':') && JSON.parse(row.body).includes(term)), term)
+          }
+          assert.ok(rows.every(row => !row.body.includes('助手专用词')))
+        }
       }
       await input.clear()
       if (mode !== 'acp:mock') {

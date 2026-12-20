@@ -94,10 +94,10 @@ function useInputMatches(providers, sessions, text, category, memberOf) {
   useEffect(() => {
     if (!request) return
     const controller = new AbortController()
-    const timer = setTimeout(() => {
+    const frame = requestAnimationFrame(() => {
       void searchInputs(request.groups, query, controller.signal, result => setState({ request, ...result }))
-    }, 300)
-    return () => { clearTimeout(timer); controller.abort() }
+    })
+    return () => { cancelAnimationFrame(frame); controller.abort() }
   }, [request])
   return request && (state?.request === request ? state : { loading: true })
 }

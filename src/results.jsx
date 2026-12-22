@@ -1,4 +1,5 @@
-import { memo, useMemo } from 'react'
+import { memo, useLayoutEffect, useMemo } from 'react'
+import { matchRanges } from '@deepseek-ai/dsh-client-ui-sidebar-files/src/client/search-tree.ts'
 import {
   Button, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconCheckOutlineRegular,
   IconDataOutlineRegular, IconFolderCloseRegular, IconFolderOpenRegular, IconKeyboardOutlineRegular,
@@ -15,13 +16,44 @@ const icons = {
   settings: IconSettingsOutlineRegular, model: IconDataOutlineRegular,
 }
 
+// 不拆改 PathLabel 和原话片段的 DOM。一个词可以横跨目录与文件名两个文本节点。
+function highlightMatches(container, query) {
+  if (!query || !CSS.highlights) return
+  const name = 'dsh-search-everywhere-match'
+  const matches = new Highlight()
+  const terms = [...new Set(query.split(/\s+/u))]
+  for (const field of container.querySelectorAll('[data-search-field]')) {
+    // 原话中的换行和制表符显示为等长空格，仍按原文查找整句。
+    const snippet = field.dataset.searchField === 'snippet'
+    const text = snippet ? field.title : field.textContent
+    const ranges = snippet ? matchRanges(text, query) : terms.flatMap(term => matchRanges(text, term))
+    if (!ranges.length) continue
+    const walker = document.createTreeWalker(field, NodeFilter.SHOW_TEXT)
+    let offset = 0
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const limit = offset + node.length
+      for (const [start, end] of ranges) {
+        if (start >= limit || end <= offset) continue
+        matches.add(new StaticRange({
+          startContainer: node, startOffset: Math.max(0, start - offset),
+          endContainer: node, endOffset: Math.min(end, limit) - offset,
+        }))
+      }
+      offset = limit
+    }
+  }
+  if (!matches.size) return
+  CSS.highlights.set(name, matches)
+  return () => { if (CSS.highlights.get(name) === matches) CSS.highlights.delete(name) }
+}
+
 /** 窄窗优先留出命中和后文的位置，长前缀从左侧省略。悬停仍可查看完整片段。 */
 function InputSnippet({ text, query }) {
-  const start = text.toLowerCase().indexOf(query.trim().toLowerCase())
+  const start = matchRanges(text, query)[0]?.[0] ?? 0
   const line = text.replace(/[\r\n\t]/gu, ' ')
-  return <span className={workspace.meta + ' ' + styles.snippet} title={text}>
+  return <span className={workspace.meta + ' ' + styles.snippet} title={text} data-search-field="snippet">
     {start > 0 && <span dir="rtl"><bdi>{line.slice(0, start)}</bdi></span>}
-    <span>{line.slice(Math.max(0, start))}</span>
+    <span>{line.slice(start)}</span>
   </span>
 }
 
@@ -45,15 +77,15 @@ const Result = memo(function Result({ row, active, current, index, mixed, drilla
       <span className={menu.itemIcon} aria-hidden="true"><Icon size={14} /></span>
       <span className={model.optionCopy}>
         <span className={model.badgedName}>
-          <span className={workspace.title}>{row.label}</span>
+          <span className={workspace.title} data-search-field="">{row.label}</span>
           {current && <Tag className={model.badge} tone="info"><IconCheckOutlineRegular size={12} /> {t('current')}</Tag>}
           {row.archived && <Tag className={model.badge} tone="neutral">{t('archived')}</Tag>}
         </span>
-        {project && row.path && <PathLabel path={row.path} />}
-        {subtitle && <span className={workspace.meta}>{subtitle}</span>}
+        {project && row.path && <PathLabel path={row.path} data-search-field="" />}
+        {subtitle && <span className={workspace.meta} data-search-field="">{subtitle}</span>}
         {row.snippet && <InputSnippet text={row.snippet} query={query} />}
       </span>
-      {info && <span className={workspace.meta}>{info}</span>}
+      {info && <span className={workspace.meta} data-search-field={!project && row.kind !== 'session' ? '' : undefined}>{info}</span>}
       {row.shortcut?.keys.length > 0 && <ShortcutKeys className={styles.keys} keys={row.shortcut.keys} />}
       {mixed && <Tag tone="quiet">{t(row.kind)}</Tag>}
       {hint && <span className={menu.trailing} data-drill="" title={hint}>
@@ -75,6 +107,10 @@ export function Results({ ctx, t, prefix, data, view, results, at, scroll, run, 
   const mixed = !view.parent && view.category === 'all'
   const provider = view.category === 'model' && results.length && results.every(item => item.detail === results[0].detail)
     ? results[0].detail : undefined
+  const query = view.query.trim()
+  // 只处理虚拟列表挂载的字段。翻页、改词和异步补齐原话都会替换这一批文本。
+  useLayoutEffect(() => highlightMatches(scroll.list.current.parentElement, query),
+    [scroll.list, scroll.items, results, provider, query])
   function hover(event) {
     const option = event.target.closest('[role="option"]')
     if (option && (event.movementX || event.movementY)) scroll.highlight(Number(option.dataset.index))
@@ -87,7 +123,7 @@ export function Results({ ctx, t, prefix, data, view, results, at, scroll, run, 
     else void run(row)
   }
   return <>
-    {provider && <div className={menu.groupTitle}>{provider}</div>}
+    {provider && <div className={menu.groupTitle} data-search-field="">{provider}</div>}
     <div role="listbox" id={prefix + 'results'} aria-label={t('results')} ref={scroll.list}
       onScroll={scroll.refresh} className={menu.viewport + ' ' + model.optionCopy} onMouseMove={hover}
       onMouseDown={event => { if (event.target.closest('[role="option"]')) event.preventDefault() }} onClick={pick}>
@@ -96,7 +132,7 @@ export function Results({ ctx, t, prefix, data, view, results, at, scroll, run, 
       {scroll.items.map(({ index, key }) => {
         const row = results[index]
         return <Result key={key} row={row} index={index} prefix={prefix} total={results.length} measure={scroll.measure}
-          active={index === at} mixed={mixed} t={t} time={time} count={counts && (counts.get(row.id) ?? 0)} query={row.snippet && view.query}
+          active={index === at} mixed={mixed} t={t} time={time} count={counts && (counts.get(row.id) ?? 0)} query={row.snippet && query}
           provider={provider} drillable={canExpand(row)}
           current={row.selected || (row.kind === 'session' && row.id === data.current)
             || (row.kind === 'project' && row.id === data.project)} />

@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 
+/** 读取浏览器实际登记在指定元素里的高亮原文，包括跨越路径分段的命中。 */
+export function highlightedText(locator) {
+  return locator.evaluate(element => {
+    const ranges = CSS.highlights.get('dsh-search-everywhere-match') ?? []
+    return [...ranges].filter(range => element.contains(range.startContainer)).map(range =>
+      range.startContainer.data.slice(range.startOffset, range.endOffset))
+  })
+}
+
 /** 从屏幕坐标独立核对实际可读范围。保留半行及变高场景，不能用组件内部的翻页计算作预期。 */
 async function range(list) {
   return list.evaluate(element => {
@@ -93,16 +102,24 @@ export async function checkResults(page, dialog, open, runtime) {
   await query.pressSequentially('Alpha')
   assert.equal(await next.count(), 0)
   assert.ok((await range(list)).top === 0)
+  assert.deepEqual(await highlightedText(selected), ['Alpha', 'Alpha'])
+  await query.fill('/aLPHa')
+  assert.equal((await highlightedText(selected)).join(''), '/Alpha')
+  await query.fill(' 测试  项目 ')
+  assert.deepEqual(await highlightedText(selected), ['测试', '项目', '测试', '项目'])
   await page.setViewportSize({ width: 1400, height: 900 })
   await page.locator('[data-sidebar-drawer]').waitFor({ state: 'detached' })
   await query.selectText()
   await key('Backspace')
+  assert.deepEqual(await highlightedText(list), [])
   await key('Shift+Tab')
   await dialog.getByRole('tab', { name: 'All', selected: true }).waitFor()
   // 首页只列最近使用的少量条目，用宽匹配触发混合行高的长列表。
   await query.pressSequentially('a')
   await next.waitFor()
   await checkEveryRow(page, list, 'PageDown')
+  assert.ok((await highlightedText(selected)).length, '翻页后新挂载的结果也应有高亮')
   await checkEveryRow(page, list, 'PageUp')
   await key('Escape')
+  assert.equal(await page.evaluate(() => CSS.highlights.has('dsh-search-everywhere-match')), false)
 }

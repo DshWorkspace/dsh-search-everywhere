@@ -2,6 +2,11 @@
   display: contents;
 }
 
+::highlight(dsh-search-everywhere-match) {
+  color: var(--dsw-alias-label-primary);
+  background-color: color-mix(in srgb, var(--dsw-alias-state-warn-secondary) 38%, transparent);
+}
+
 .snippet {
   display: flex;
 }

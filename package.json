@@ -1,6 +1,6 @@
 {
   "name": "dsh-search-everywhere",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "icon": "./assets/search-everywhere-icon.svg",
   "repository": {
     "type": "git",
@@ -61,6 +61,7 @@
     "@deepseek-ai/dsh-client-ui-input-trigger": "0.3.0-rc.2",
     "@deepseek-ai/dsh-client-ui-model-selection": "0.3.0-rc.2",
     "@deepseek-ai/dsh-client-ui-renderer": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-client-ui-sidebar-files": "0.3.0-rc.2",
     "@deepseek-ai/dsh-client-ui-slots": "0.3.0-rc.2",
     "@deepseek-ai/dsh-client-ui-workspace": "0.3.0-rc.2",
     "@deepseek-ai/dsh-util-text-search": "0.3.0-rc.2",

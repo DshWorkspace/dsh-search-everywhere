@@ -28,6 +28,7 @@ export async function checkSettings(page, open, mode) {
     await key('Enter')
     await panel.waitFor({ state: 'detached' })
     await find('appearance')
+    if (process.env.SNAPSHOT) await panel.screenshot({ path: '.runtime/matches-dark.png' })
     await key('ArrowRight')
     await settings.getByRole('button', { name: 'Dark', exact: true }).waitFor()
     assert.equal(await settings.getByRole('button', { name: 'Dark', exact: true }).getAttribute('aria-pressed'), 'true')

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { checkLatency } from './latency-web.mjs'
+import { highlightedText } from './results-web.mjs'
 
 /** 手机只能从抽屉入口唤起搜索。用触摸依次验证焦点、结果菜单、关闭和再次进入。 */
 export async function checkMobile(page, workspace) {
@@ -95,6 +96,7 @@ export async function checkMobile(page, workspace) {
   await input.fill('显存')
   const match = list.getByText('显存分配', { exact: true })
   await match.waitFor()
+  assert.deepEqual(await highlightedText(match), ['显存'])
   assert.ok(await match.evaluate(element => {
     const word = document.createRange()
     word.setStart(element.firstChild, 0)

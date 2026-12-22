@@ -2,7 +2,7 @@ import { checkAggregate } from './aggregate-web.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { checkInputLatency, checkLatency } from './latency-web.mjs'
 import { checkMobile } from './mobile-web.mjs'
-import { checkResults } from './results-web.mjs'
+import { checkResults, highlightedText } from './results-web.mjs'
 import { checkSettings } from './settings-web.mjs'
 import { checkActions } from './actions-web.mjs'
 import { checkReveal } from './reveal-web.mjs'
@@ -36,7 +36,7 @@ const server = createServer(async (req, res) => {
   if (!stream) return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
     ...message, content: [{ type: 'text', text: 'Keyboard fixture' }], stop_reason: 'end_turn',
   }))
-  const text = Array.from({ length: 95 }, (_, i) => 'Paragraph ' + i).join('\n\n')
+  const text = Array.from({ length: 95 }, (_, i) => i === 93 ? 'AssistantOnlyNeedle' : 'Paragraph ' + i).join('\n\n')
   const events = [
     { type: 'message_start', message: { ...message, content: [] } },
     { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
@@ -241,6 +241,7 @@ async function checkWorkflow() {
   await open()
   await input.pressSequentially('csxm')
   assert.match(await selected.innerText(), /测试项目/)
+  assert.deepEqual(await highlightedText(selected), [], '拼音命中不应猜测汉字位置')
   await key('Tab')
   assert.match(await selected.innerText(), /测试项目/)
   await key('ArrowRight')
@@ -289,7 +290,7 @@ async function checkWorkflow() {
   assert.equal(await history.evaluate(el => el.scrollTop), position)
   await choose('scroll to bottom')
   assert.equal(await history.evaluate(el => el.scrollTop + el.clientHeight >= el.scrollHeight - 2), true)
-  await editor.pressSequentially('Second turn 查询显存占用 DSH')
+  await editor.pressSequentially('Second turn 查询显存占用 DSH，剩余显存 4GB')
   await button('Send message').click()
   await main.getByText('Paragraph 94', { exact: true }).nth(1).waitFor()
   await choose('previous turn')
@@ -302,7 +303,16 @@ async function checkWorkflow() {
   await open()
   await input.fill('显存')
   await selected.filter({ hasText: 'Second turn 查询显存占用 DSH' }).waitFor()
-  await input.fill('Paragraph 94')
+  assert.deepEqual(await highlightedText(selected), ['显存', '显存'])
+  if (process.env.SNAPSHOT) {
+    await dialog.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
+    await dialog.screenshot({ path: join(runtime, 'matches.png') })
+  }
+  await input.fill('paragraph ALPHA')
+  await selected.filter({ hasText: 'Paragraph 0' }).waitFor()
+  assert.deepEqual(await highlightedText(selected), ['Paragraph', 'Alpha'])
+  // 段落编号可能同时命中随机 Session ID，用仅在助手回复中出现的词验证排除规则。
+  await typeQuery('AssistantOnlyNeedle')
   await dialog.getByText('No results', { exact: true }).waitFor()
   await key('Escape')
   await choose('Beta')
@@ -335,6 +345,7 @@ async function checkWorkflow() {
   await dialog.getByText('No results', { exact: true }).waitFor()
   await input.fill('SECOND TURN')
   await selected.filter({ hasText: 'Second turn 查询显存占用 DSH' }).waitFor()
+  assert.deepEqual(await highlightedText(selected), ['Second turn'], '原话应按整句高亮并保留原文大小写')
   await typeQuery(second)
   await dialog.getByText('No results', { exact: true }).waitFor()
   await typeQuery(first)
@@ -383,7 +394,11 @@ async function checkWorkflow() {
       page.on('response', record)
       await input.fill('显存')
       const messages = mode === 'aggregate' ? ['Codex', 'ACP', 'DSH'] : [mode === 'codex' ? 'Codex' : 'ACP']
-      for (const source of messages) await dialog.getByRole('option').filter({ hasText: '查询显存占用 ' + source }).waitFor()
+      for (const source of messages) {
+        const result = dialog.getByRole('option').filter({ hasText: '查询显存占用 ' + source })
+        await result.waitFor()
+        assert.deepEqual(await highlightedText(result), source === 'DSH' ? ['显存', '显存'] : ['显存'])
+      }
       page.off('response', record)
       if (mode === 'aggregate' && process.env.INPUT_BENCH) await checkInputLatency(dialog, input)
       if (process.env.CHECK_INDEX) {

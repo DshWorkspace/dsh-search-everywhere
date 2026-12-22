@@ -78,6 +78,14 @@ export async function checkAggregate(page, project) {
   await open()
   await input.fill('Retired example')
   await option('Retired example').getByText('Archived', { exact: true }).waitFor()
+  // 两条会话均命中标题和原话。等两段原话都返回后，旧标题的前缀不能抢占首位。
+  await input.fill('游戏')
+  const recent = option('设计游戏管线').filter({ hasText: '每个游戏自己绘制' })
+  const old = option('游戏设计').filter({ hasText: '正在制作一个游戏' })
+  await Promise.all([recent.waitFor(), old.waitFor()])
+  assert.equal(await recent.getAttribute('aria-posinset'), '1')
+  assert.equal(await old.getAttribute('aria-posinset'), '2')
+  assert.equal(await recent.getAttribute('aria-selected'), 'true')
   // 同一个查询先只有标题跳字命中，后到的用户原话应升至首位。显式选择后则保留回车目标。
   const endpoint = '**/api/codex/search-inputs'
   const selected = dialog.getByRole('option', { selected: true })

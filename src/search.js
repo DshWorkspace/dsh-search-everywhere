@@ -1,9 +1,13 @@
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import { pinyin } from 'pinyin-pro'
 
-/** DSH 将 ID 视为普通子串。仅提升已命中的完整 ID 和前缀，避免给 ID 开启跳字匹配。 */
-function rankIds(matches, query, continuousNames) {
-  const terms = query.normalize('NFKC').toLowerCase().trim().split(/\s+/u)
+/** DSH 给标题前缀额外加分。用只查连续子串的索引恢复同档会话的时间顺序，
+ * 仅替换这些会话原来的位置，保留项目、操作及跳字结果的排序。
+ */
+function rankSessions(matches, query, sessions, continuousNames, cache) {
+  const text = query.normalize('NFKC').toLowerCase().trim()
+  const terms = text.split(/\s+/u)
+  const candidates = []
   const exact = new Set()
   const prefixes = new Set()
   const prefixTerms = new Set()
@@ -16,6 +20,7 @@ function rankIds(matches, query, continuousNames) {
       exact.add(row)
       continue
     }
+    candidates.push(row)
     for (const term of terms) {
       if (id.startsWith(term) || raw.startsWith(term)) {
         prefixes.add(row)
@@ -23,10 +28,30 @@ function rankIds(matches, query, continuousNames) {
       }
     }
   }
+  // 组合查询只在各词都连续命中时调整标题顺序，项目名、路径等条件仍由 DSH 匹配。
+  const direct = new Set()
+  const titles = new Map()
+  const eligible = terms.length === 1 || candidates.length < 2
+    ? new Set(candidates) : continuousMatches(candidates, query, cache)
+  for (const term of terms) {
+    const prefix = prefixTerms.has(term)
+    if (eligible.size < 2 && !prefix) continue
+    for (const row of continuousNames(term)) {
+      if (prefix) direct.add(row)
+      if (eligible.has(row)) titles.set(row, (titles.get(row) ?? 0) + 1)
+    }
+  }
+  if (titles.size > 1) {
+    // 从已按时间排好的会话开始，避免多词查询的遍历顺序影响同分结果。
+    const ordered = sessions.filter(row => titles.has(row))
+    for (const row of ordered) {
+      if (row.label.normalize('NFKC').toLowerCase() === text) titles.set(row, terms.length + 1)
+    }
+    ordered.sort((a, b) => titles.get(b) - titles.get(a))
+    let next = 0
+    matches = matches.map(row => titles.has(row) ? ordered[next++] : row)
+  }
   if (!exact.size && !prefixes.size) return matches
-
-  // 组合查询只比较能命中 ID 前缀的词，项目名等其余条件仍由 DSH 评分。
-  const direct = new Set([...prefixTerms].flatMap(continuousNames))
   const rank = row => exact.has(row) ? 0 : direct.has(row) ? 1 : prefixes.has(row) ? 2 : 3
   return matches.toSorted((a, b) => rank(a) - rank(b))
 }
@@ -77,8 +102,7 @@ export async function createIndex(rows, signal, cache = new Map()) {
   let next = 0
   const ordered = rows.map(row => row.kind === 'session' ? sessions[next++] : row)
   const index = new TextSearchIndex(ordered, row => keys.get(row))
-  // DSH 不公开各项分数。只在遇到 ID 前缀时用同一组标题和别名判断连续命中，
-  // 复用 DSH 的大小写、全角和变音符号处理，并在后续按键间复用索引。
+  // 标题和 ID 前缀排序共用此索引。仅使用 substring 字段，保证开头与中间命中同分。
   let names
   function continuousNames(term) {
     names ??= new TextSearchIndex(ordered, row => ({ substring: keys.get(row).fuzzy }))
@@ -88,7 +112,7 @@ export async function createIndex(rows, signal, cache = new Map()) {
     search(query) {
       if (!query.trim()) return rows
       const matches = index.search(query)
-      return matches.length < 2 ? matches : rankIds(matches, query, continuousNames)
+      return matches.length < 2 ? matches : rankSessions(matches, query, sessions, continuousNames, cache)
     },
   }
 }

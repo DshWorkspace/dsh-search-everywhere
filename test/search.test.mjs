@@ -64,7 +64,40 @@ test('短查询保留项目、拼音和操作别名的连续命中，ID 只允�
   assert.deepEqual(index.search('resume'), [accented, other])
 })
 
-test('只在相关性相同的会话间按更新时间降序，时间相同和空查询保留目录顺序', async () => {
+test('会话标题开头和中间连续命中同分，按更新时间排列，时间相同保留目录顺序', async () => {
+  const session = (id, label, updatedAt) => ({ kind: 'session', id, label, updatedAt, detail: '开发项目' })
+  const old = session('native', '游戏设计与开发讨论', 1)
+  const recent = session('codex:arena', '设计可复现的 LLM 游戏比赛管线', 3)
+  const same = session('acp:local:play', '游戏指导', 3)
+  const fuzzy = session('other', '游玩戏剧', 4)
+  const index = await createIndex([old, recent, same, fuzzy])
+  for (const query of ['游戏', '开发项目 游戏', 'yx']) {
+    assert.deepEqual(index.search(query), [recent, same, old, fuzzy], query)
+  }
+})
+
+test('多词在标题和项目间交叉命中时，交换查询词不改变同分会话顺序', async () => {
+  const old = { kind: 'session', id: 'old', label: '游戏设计', detail: '开发项目', updatedAt: 1 }
+  const recent = { kind: 'session', id: 'recent', label: '新建项目', detail: '游戏开发', updatedAt: 2 }
+  const both = { kind: 'session', id: 'both', label: '启动游戏项目', updatedAt: 0 }
+  const index = await createIndex([old, recent, both])
+  for (const query of ['游戏 项目', '项目 游戏']) {
+    assert.deepEqual(index.search(query), [both, recent, old], query)
+  }
+})
+
+test('标题重排只交换会话位置，保留同名项目、操作和完整 ID 的优先级', async () => {
+  const project = { kind: 'project', label: 'Arena' }
+  const action = { kind: 'action', label: 'Arena settings' }
+  const exact = { kind: 'session', label: 'ＡＲＥＮＡ', id: 'full', updatedAt: 1 }
+  const old = { ...exact, label: 'Arena matches', id: 'old', updatedAt: 2 }
+  const recent = { ...exact, label: 'Test Arena', id: 'recent', updatedAt: 3 }
+  const byId = { ...exact, label: 'Archive', id: 'codex:arena' }
+  const index = await createIndex([project, old, recent, exact, byId, action])
+  assert.deepEqual(index.search('arena'), [byId, project, exact, recent, action, old])
+})
+
+test('完整会话标题优先于其他连续命中，时间相同和空查询保留目录顺序', async () => {
   const rows = [1, 3, 3, 4].map((updatedAt, i) => ({
     kind: 'session', id: 'session-' + i, updatedAt, label: i === 3 ? '其他测试' : '测试',
   }))

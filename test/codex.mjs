@@ -25,11 +25,11 @@ export async function codexFixture(home, env) {
   }))]
   const models = ['local-one', 'local-two', 'local-three', 'local-four', 'local-five', 'local-six',
     'planner', 'reviewer', 'assistant']
-  const thread = { id: codexThreadId, projectId: project.id, cwd, name: 'Palette history', preview: 'Palette history',
+  const thread = { id: codexThreadId, projectId: project.id, cwd, name: 'Palette history · 设计游戏管线', preview: 'Palette history',
     createdAt: now, updatedAt: now, model: 'local-one', modelProvider: 'openai', source: 'cli', historyMode: 'paginated', status: { type: 'notLoaded' } }
   // 归档标题可跳字匹配另一条会话的 ID 前缀，验证聚合目录中回车打开的目标。
-  const archived = { ...thread, id: randomUUID(),
-    name: 'Retired example ' + [...codexThreadId.slice(0, 8)].join('-') + ' 显示存储占用 Codex', archived: true }
+  const archived = { ...thread, id: randomUUID(), createdAt: now - 3600, updatedAt: now - 3600,
+    name: '游戏设计 · Retired example ' + [...codexThreadId.slice(0, 8)].join('-') + ' 显示存储占用 Codex', archived: true }
   const threads = Array.from({ length: threadCount }, (_, i) => i === 0 ? thread : {
     ...thread, id: randomUUID(), name: '项目设置与会话记录检索测试 ' + i, updatedAt: now - i,
   })
@@ -42,6 +42,7 @@ export async function codexFixture(home, env) {
     { type: 'agentMessage', id: 'first', phase: 'commentary', text: '显存 助手专用词 仅中途可见' },
     { type: 'agentMessage', id: 'final', phase: 'final_answer', text: '显存 助手专用词' },
     { type: 'userMessage', id: 'followup', content: [{ type: 'text', text: '查询显存占用 Codex' }] },
+    { type: 'userMessage', id: 'recent', content: [{ type: 'text', text: '每个游戏自己绘制' }] },
   ]
   // 常规会话来自本机分页投影，归档来自旧版轮次接口。两个路径都要核对存储与展示。
   thread.path = join(home, 'thread.jsonl')
@@ -65,6 +66,7 @@ export async function codexFixture(home, env) {
     if (id === undefined) return
     const hits = params?.archived || params?.threadId === archived.id
       ? [{ id: 'saved', type: 'userMessage', content: [{ type: 'text', text: '归档用户原话' }] },
+        { id: 'older', type: 'userMessage', content: [{ type: 'text', text: '正在制作一个游戏' }] },
         { id: 'process', type: 'agentMessage', phase: 'commentary', text: '助手专用词 归档过程' }]
       : messages
     const found = hits.filter(item => (item.text ?? item.content[0].text).includes(params?.searchTerm))

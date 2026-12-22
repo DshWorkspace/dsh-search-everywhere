@@ -311,9 +311,12 @@ async function checkWorkflow() {
   await input.fill('paragraph ALPHA')
   await selected.filter({ hasText: 'Paragraph 0' }).waitFor()
   assert.deepEqual(await highlightedText(selected), ['Paragraph', 'Alpha'])
-  // 段落编号可能同时命中随机 Session ID，用仅在助手回复中出现的词验证排除规则。
+  // 原生回复只能带回会话，不能把助手正文或检索片段放入结果。
   await typeQuery('AssistantOnlyNeedle')
-  await dialog.getByText('No results', { exact: true }).waitFor()
+  await selected.getByText('Alpha', { exact: true }).waitFor()
+  assert.equal(await selected.getAttribute('data-reply'), 'final')
+  assert.equal((await selected.boundingBox()).height, 34)
+  assert.doesNotMatch(await selected.innerText(), /AssistantOnlyNeedle/)
   await key('Escape')
   await choose('Beta')
   await page.waitForFunction(id => [...document.querySelectorAll('[data-slot="main"] [data-conversation-session]')].some(el =>
@@ -406,8 +409,44 @@ async function checkWorkflow() {
           if (messages.includes(source)) assert.ok(streams.has(path), source + ' 应使用索引流')
         }
       }
-      await input.fill('助手专用词')
-      await dialog.getByText('No results', { exact: true }).waitFor()
+      if (process.env.CHECK_INDEX) {
+        await input.fill('助手专用词')
+        const final = dialog.locator('[data-reply="final"]')
+        const processRow = dialog.locator('[data-reply="commentary"]')
+        for (const name of mode === 'aggregate' ? ['Palette history', 'Agent history'] : [title]) {
+          const row = final.filter({ hasText: name })
+          await row.waitFor()
+          assert.equal((await row.boundingBox()).height, 34)
+          assert.match(await row.innerText(), name === 'Agent history' ? /AgentOnly/ : /CodexOnly/)
+        }
+        assert.doesNotMatch(await dialog.getByRole('listbox').innerText(), /助手专用词/)
+        if (mode === 'aggregate') {
+          await processRow.filter({ hasText: 'Retired example' }).waitFor()
+          assert.equal(await final.count(), 2)
+          assert.equal(await processRow.getAttribute('aria-posinset'), '3')
+          assert.doesNotMatch(await processRow.innerText(), /CodexOnly/)
+          const measure = () => processRow.evaluate(el => ({
+            height: el.getBoundingClientRect().height, color: getComputedStyle(el.querySelector('[data-search-field]')).color,
+          }))
+          const inactive = await measure()
+          assert.equal(inactive.height, 28)
+          await key('ArrowDown')
+          await key('ArrowDown')
+          await selected.filter({ hasText: 'Retired example' }).waitFor()
+          const active = await measure()
+          assert.equal(active.height, inactive.height)
+          assert.notEqual(active.color, inactive.color)
+          const viewport = page.viewportSize()
+          await page.setViewportSize({ width: 390, height: 780 })
+          assert.ok((await measure()).height >= 44)
+          assert.ok((await final.first().boundingBox()).height >= 44)
+          await page.setViewportSize(viewport)
+        } else if (mode === 'codex') {
+          await input.fill('仅中途可见')
+          await processRow.filter({ hasText: 'Palette history' }).waitFor()
+          assert.equal((await processRow.boundingBox()).height, 28)
+        }
+      }
       if (mode === 'aggregate') {
         await input.fill('归档用户原话')
         await selected.filter({ hasText: 'Retired example' }).getByText('Archived', { exact: true }).waitFor()
@@ -417,7 +456,10 @@ async function checkWorkflow() {
           for (const [source, term] of [['codex', '查询显存占用 Codex'], ['codex', '归档用户原话'], ['acp', '查询显存占用 ACP']]) {
             assert.ok(rows.some(row => row.source.startsWith(source + ':') && JSON.parse(row.body).includes(term)), term)
           }
-          assert.ok(rows.every(row => !row.body.includes('助手专用词')))
+          for (const source of ['codex', 'acp']) {
+            assert.ok(rows.some(row => row.source.startsWith(source + ':') &&
+              JSON.parse(row.body).some(item => item.reply === 'final' && item.text.includes('助手专用词'))))
+          }
         }
       }
       await input.clear()

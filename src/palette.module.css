@@ -22,6 +22,32 @@
   max-width: 45%;
 }
 
+.replyProject {
+  max-width: 35%;
+  margin-left: 4px;
+}
+
+/* 最终回复复用原生单行候选。过程消息只降低未选中时的标题对比度，切换选中不改行高。 */
+.dialog [data-reply="commentary"] {
+  min-height: 28px;
+  padding-block: 4px;
+}
+
+.dialog [data-reply="commentary"] [data-search-field] {
+  font-size: 13px;
+}
+
+.dialog [data-reply="commentary"][aria-selected="false"] [data-search-field] {
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* 横屏触控设备也要保留点击面积。 */
+@media (pointer: coarse) {
+  .dialog [data-reply] {
+    min-height: 44px;
+  }
+}
+
 /* 窄屏和横屏手机给软键盘上方的结果留出空间，翻页仍使用原生按钮和可访问名称。 */
 @media (max-width: 520px), (max-height: 440px) {
   .dialog.dialog {
@@ -62,6 +88,10 @@
 
   .dialog [role="option"] {
     min-height: 44px;
+  }
+
+  .dialog [data-reply="commentary"] {
+    padding-block: 6px;
   }
 
   .dialog [data-drill] {

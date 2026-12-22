@@ -51,7 +51,7 @@ export function sidebarRows(source, order, scope) {
     const name = !title || title === id || id.endsWith(':' + title) ? '' : title
     return {
       id, kind: 'session', title: name, label: name || source.untitled, project: owner?.key, path: row.cwd,
-      detail: [source.directory?.sessionSource(id), owner?.label].filter(Boolean).join(' · '),
+      projectLabel: owner?.label, detail: [source.directory?.sessionSource(id), owner?.label].filter(Boolean).join(' · '),
       archived: row.archived, updatedAt: row.updatedAt,
     }
   })

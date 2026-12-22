@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { createInputIndex } from './input-index/service.js'
 import { nativeIndex, nativeTexts, searchable } from './input-index/native.js'
+import { matchMessages, prepare } from './input-index/match.js'
 import { inputSearchApi } from './input-search-api.js'
 
 /** 原生全文索引按词匹配，会漏掉中文词中间的连续片段。只读当前可见消息，不激活 Agent。 */
@@ -19,12 +20,8 @@ export async function* searchNativeInputs(ctx, query, sessionIds, signal, surfac
     if (!wanted.has(id) || !searchable(header) || !allowed(id)) continue
     try {
       const texts = await nativeTexts(ctx, id, signal, surface)
-      for (const text of texts) {
-        const at = text.toLowerCase().indexOf(term)
-        if (at < 0) continue
-        items.push({ sessionId: id, snippet: text.slice(Math.max(0, at - 40), at + term.length + 60) })
-        break
-      }
+      const hit = matchMessages(id, prepare(texts), term, 40, 60)
+      if (hit) items.push(hit)
     } catch {
       signal.throwIfAborted()
       // 删除或不可读的单个会话不应遮住其他会话的结果。

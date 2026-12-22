@@ -103,7 +103,14 @@ export async function checkMobile(page, workspace) {
     word.setEnd(element.firstChild, 2)
     return word.getBoundingClientRect().right <= element.getBoundingClientRect().right
   }), '命中词不能被长前缀挤出片段')
-  await match.tap()
+  await input.fill('AssistantOnlyNeedle')
+  const reply = list.locator('[data-reply="final"]')
+  await reply.waitFor()
+  assert.ok((await reply.boundingBox()).height >= 44)
+  assert.doesNotMatch(await reply.innerText(), /AssistantOnlyNeedle/)
+  await page.setViewportSize({ width: 820, height: 540 })
+  assert.ok((await reply.boundingBox()).height >= 44, '触屏横向布局也要保留点击面积')
+  await reply.tap()
   await dialog.waitFor({ state: 'detached' })
   console.log('通过 DSH Web 手机抽屉、搜索和项目导航验收')
 }

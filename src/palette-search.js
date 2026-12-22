@@ -191,11 +191,11 @@ export function usePaletteSearch(ctx, page, view, used, t) {
   const matches = useMatches(entries, view, page.initials)
   const inputSessions = view.memberOf ? entries : all || (!parent && category === 'session') ? data?.sessions ?? empty : empty
   const inputs = useInputMatches(providers, inputSessions, query, category, view.memberOf)
-  const hasInputs = Boolean(inputs?.snippets?.size)
+  const hasInputs = Boolean(inputs?.hits?.size)
   const direct = useMemo(() => hasInputs && matches?.length ? continuousMatches(matches, query, page.initials) : null,
     [hasInputs, matches, query, page.initials])
-  const results = useMemo(() => mergeInputs(matches ?? empty, inputSessions, inputs?.snippets, direct),
-    [matches, inputSessions, inputs?.snippets, direct])
+  const results = useMemo(() => mergeInputs(matches ?? empty, inputSessions, inputs?.hits, direct),
+    [matches, inputSessions, inputs?.hits, direct])
   return {
     data: home || !data ? source.recent : data,
     directory: source.directory, models, home, results, inputs,

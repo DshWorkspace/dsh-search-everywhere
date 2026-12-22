@@ -5,7 +5,7 @@ function parameter(name, schema) {
   return { name, wire: name, source: 'json', codec }
 }
 
-/** Host 与 Web 共用的只读查询。每帧仅包含一批已授权的会话 ID 和用户原话片段。 */
+/** Host 与 Web 共用的只读查询。只传授权会话 ID 及用户原话片段或助手回复类别。 */
 export const inputSearchApi = {
   package: 'dsh-search-everywhere',
   descriptors: [{

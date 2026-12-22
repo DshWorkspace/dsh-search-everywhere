@@ -2,6 +2,7 @@ import { parentPort, workerData } from 'node:worker_threads'
 import { mkdirSync, openSync, closeSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { matchMessages, prepare } from './match.js'
 
 const sources = new Map()
 let db, find, put, drop
@@ -41,10 +42,6 @@ if (file) {
       } catch (error) { offline(error) }
     }
   }
-}
-
-function prepare(texts) {
-  return texts.map(text => ({ text, lower: text.toLowerCase() }))
 }
 
 function persist(write) {
@@ -106,13 +103,9 @@ function run({ op, source, rows, ids, term, before, after }) {
   }
   const matches = []
   for (const id of ids) {
-    for (const { text, lower } of records.get(id) ?? []) {
-      const at = lower.indexOf(term)
-      if (at < 0) continue
-      const start = Math.max(0, at - before)
-      matches.push({ sessionId: id, snippet: text.slice(start, term.length + (after == null ? start + 110 : at + after)) })
-      break
-    }
+    const messages = records.get(id)
+    const hit = messages && matchMessages(id, messages, term, before, after)
+    if (hit) matches.push(hit)
   }
   return matches
 }

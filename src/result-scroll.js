@@ -41,6 +41,7 @@ export function useResultScroll(view, setView, at, results) {
     // 只给尚未挂载的行估高，数值对应原生候选行与附带一行路径的候选行。
     estimateSize: i => {
       const row = results[i]
+      if (row.reply) return isMobileDevice() ? 44 : row.reply === 'final' ? 34 : 28
       const twoLines = row.targetLabel || row.kind === 'project' && row.path || row.kind === 'session' && (row.path || row.detail)
       return (twoLines ? 52 : 34) + (row.snippet ? 18 : 0)
     },

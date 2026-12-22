@@ -4,7 +4,7 @@ export function searchable({ cwd, origin }) {
   return cwd !== undefined && origin !== 'subagent' && origin !== 'side'
 }
 
-/** 冷会话只打开一次只读快照，按折叠后的可见顺序排除系统注入和被替换的输入。 */
+/** 只读当前可见消息。与 DSH 导出一致，带工具调用的步骤和同轮较早的回复属于过程。 */
 export async function nativeTexts(ctx, id, signal, surface, expected) {
   const snapshot = await ctx.sessionQuery.observeSession(id, { signal, projectionMode: 'none' })
   try {
@@ -19,13 +19,28 @@ export async function nativeTexts(ctx, id, signal, surface, expected) {
     signal.throwIfAborted()
     if (current && current.contentGeneration !== generation) return
     const texts = start ? state.texts.slice() : []
+    let lastReply = start ? state.lastReply : undefined
     for (const seq of (current ?? surface(events)).nodes) {
       if (seq < start || seq > snapshot.cursor) continue
       const { type, data } = events[seq - start]
-      if (type !== 'user/message' || data.source.kind !== 'user') continue
-      texts.push(data.content.filter(block => block.type === 'text').map(block => block.text).join(''))
+      const user = type === 'user/message' && data.source.kind === 'user'
+      if (!user && (type !== 'assistant/message' || data.interrupted)) continue
+      const content = user ? data.content : data.message.content
+      const text = content.filter(block => block.type === 'text').map(block => block.text).join('')
+      if (user) {
+        texts.push(text)
+        continue
+      }
+      // 同轮追加的用户输入可能位于两个步骤之间，不能假定数组末项就是上一次回答。
+      const calls = content.some(block => block.type === 'tool-call')
+      if (!text && !calls) continue
+      if (lastReply && lastReply.turn === data.turn) {
+        texts[lastReply.index] = { ...texts[lastReply.index], reply: 'commentary' }
+      }
+      lastReply = calls ? undefined : { turn: data.turn, index: texts.length }
+      if (text) texts.push({ reply: calls ? 'commentary' : 'final', text })
     }
-    if (state) Object.assign(state, { generation, through: snapshot.cursor + 1, texts })
+    if (state) Object.assign(state, { generation, through: snapshot.cursor + 1, texts, lastReply })
     return texts
   } finally {
     snapshot[Symbol.dispose]()
@@ -50,9 +65,9 @@ export function nativeIndex(ctx, service, signal, surface) {
       } catch { results.push(undefined) }
     }
     return results
-  }, { before: 40, after: 60, batchSize: 4 })
+  }, { before: 40, after: 60, batchSize: 4, replies: true })
 
-  // 流式回复不改变用户输入。活动实例、可见内容替换和用户事件各自使旧快照失效。
+  // 只在消息提交或可见内容替换时更新，流式分片不触发提取。
   function liveRow(session, stored) {
     if (!live.has(session)) live.set(session, { token: randomUUID(), input: 0 })
     const state = live.get(session)
@@ -116,7 +131,7 @@ export function nativeIndex(ctx, service, signal, surface) {
   ctx.on('session/event', (session, event) => {
     if (!searchable(session.header)) return
     const row = liveRow(session)
-    if (event.type === 'user/message') live.get(session).input++
+    if (event.type === 'user/message' || event.type === 'assistant/message') live.get(session).input++
     else if (previous?.get(session.id)?.liveVersion === row.liveVersion) return
     const next = liveRow(session)
     previous?.set(session.id, next)

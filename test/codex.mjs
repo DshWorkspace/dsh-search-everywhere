@@ -39,7 +39,8 @@ export async function codexFixture(home, env) {
   const sockets = new WebSocketServer({ server })
   const page = data => ({ data, nextCursor: null })
   const messages = [
-    { type: 'agentMessage', id: 'first', text: '显存 助手专用词' },
+    { type: 'agentMessage', id: 'first', phase: 'commentary', text: '显存 助手专用词 仅中途可见' },
+    { type: 'agentMessage', id: 'final', phase: 'final_answer', text: '显存 助手专用词' },
     { type: 'userMessage', id: 'followup', content: [{ type: 'text', text: '查询显存占用 Codex' }] },
   ]
   // 常规会话来自本机分页投影，归档来自旧版轮次接口。两个路径都要核对存储与展示。
@@ -63,7 +64,8 @@ export async function codexFixture(home, env) {
     const { method, id, params } = JSON.parse(raw)
     if (id === undefined) return
     const hits = params?.archived || params?.threadId === archived.id
-      ? [{ id: 'saved', type: 'userMessage', content: [{ type: 'text', text: '归档用户原话' }] }]
+      ? [{ id: 'saved', type: 'userMessage', content: [{ type: 'text', text: '归档用户原话' }] },
+        { id: 'process', type: 'agentMessage', phase: 'commentary', text: '助手专用词 归档过程' }]
       : messages
     const found = hits.filter(item => (item.text ?? item.content[0].text).includes(params?.searchTerm))
     const result = {

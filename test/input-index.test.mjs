@@ -43,6 +43,29 @@ test('持久化独立发言、空记录和来源隔离，重启后只重读变�
   db.close()
 })
 
+test('索引升级重读旧版本，重启后恢复角色，助手只返回最优类别且不跨消息', async t => {
+  const dir = await fixture(t)
+  const open = async (replies, read) => {
+    const owner = new AbortController()
+    const index = createInputIndex(dir, owner.signal).open('source', owner.signal, read, { replies })
+    await index.sync([row('a')], true)
+    return { close: () => owner.abort(), find: term => collect(index, term, ['a'], t.signal) }
+  }
+  const old = await open(false, async () => [['用户显存']])
+  assert.deepEqual(await old.find('GPU'), [])
+  old.close()
+  const current = await open(true, async () => [[{ reply: 'commentary', text: '过程 GPU 显存' },
+    { reply: 'final', text: '结果 GPU 显存' }, '用户显存']])
+  assert.deepEqual(await current.find('gpu'), [{ sessionId: 'a', reply: 'final' }])
+  current.close()
+  const next = await open(true, assert.fail)
+  assert.deepEqual(await next.find('过程'), [{ sessionId: 'a', reply: 'commentary' }])
+  assert.deepEqual(await next.find('结果'), [{ sessionId: 'a', reply: 'final' }])
+  assert.deepEqual(await next.find('显存'), [{ sessionId: 'a', snippet: '用户显存' }])
+  assert.deepEqual(await next.find('显存结果'), [])
+  next.close()
+})
+
 test('热命中先到，改词和多个页面复用未完成的读取，版本变化使迟到的结果失效', async t => {
   const gate = Promise.withResolvers()
   const started = Promise.withResolvers()
@@ -171,4 +194,18 @@ test('活动原生会话追加只取新事件，替换时重查当前可见节�
   listeners['session/event'](session, { type: 'replaced' })
   assert.deepEqual(await find('first'), [])
   assert.deepEqual(ranges, [[0, 1], [1, 2], [0, 2]])
+  function reply(text) {
+    const event = { type: 'assistant/message', data: { turn: 1, message: { content: [{ type: 'text', text }] } } }
+    session.surface.nodes.push(events.length)
+    events.push(event)
+    listeners['session/event'](session, event)
+  }
+  reply('checking')
+  assert.equal((await find('checking'))[0][0].reply, 'final')
+  append('followup')
+  assert.equal((await find('followup'))[0][0].snippet, 'followup')
+  reply('done')
+  assert.equal((await find('checking'))[0][0].reply, 'commentary')
+  assert.equal((await find('done'))[0][0].reply, 'final')
+  assert.deepEqual(ranges.slice(3), [[2, 3], [3, 4], [4, 5]])
 })

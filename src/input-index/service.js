@@ -21,7 +21,7 @@ export function createInputIndex(directory, owner, warn = () => {}) {
       worker.on('error', stop)
       worker.on('exit', () => stop(new Error('搜索索引已停止。')))
       worker.on('message', ({ request, result, error, warning }) => {
-        if (warning) return warn('用户发言索引无法持久化。' + warning)
+        if (warning) return warn('会话消息索引无法持久化。' + warning)
         const job = pending.get(request)
         pending.delete(request)
         if (error) job?.reject(new Error(error))
@@ -34,18 +34,19 @@ export function createInputIndex(directory, owner, warn = () => {}) {
     return job.promise
   }
   return {
+    replies: true,
     open(source, signal, read, options) {
       return openSource(message => call({ ...message, source }), AbortSignal.any([owner, signal]), read, options)
     },
   }
 }
 
-function stamp({ id, version, durable = true }) {
-  return { id, version, durable }
-}
-
 /** 来源给出经核实的会话版本。不同浏览器共享同一个读取队列，替换版本会使旧任务自然失效。 */
-function openSource(send, signal, read, { batchSize = 8, before = 50, after } = {}) {
+function openSource(send, signal, read, { batchSize = 8, before = 50, after, replies = false } = {}) {
+  // 同一主键覆盖旧缓存。新旧提供者切换时不能将只含用户消息的旧版快照当成完整历史。
+  function stamp({ id, version, durable = true }) {
+    return { id, version: replies ? 'replies:1:' + version : version, durable }
+  }
   const entries = new Map()
   const queue = new Set()
   const priority = new Set()

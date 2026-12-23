@@ -24,6 +24,46 @@ test('标题、路径、拼音首字母和多词跨字段搜索，相关结果�
   assert.deepEqual(index.search('/a/b 普通'), [items[0]])
 })
 
+test('长会话标题不能跨整段拼出查询词，末尾的真实命中仍可找到', async () => {
+  const query = 'Checked browser access availability'
+  const scattered = 'And verify all imported libraries are built in local independent tests yearly'
+  const noise = { kind: 'session', id: 'noise', label: 'Checked browser access. ' + scattered }
+  const hit = { kind: 'session', id: 'hit', label: scattered + ' · ' + query }
+  const index = await createIndex([noise, hit])
+  for (const term of [query, 'availability', 'availability CHECKED']) {
+    assert.deepEqual(index.search(term), [hit], term)
+  }
+  assert.deepEqual((await createIndex([noise])).search(query), [])
+})
+
+test('组合搜索逐词限制跳字，保留跨字段和标题后段的紧凑命中', async () => {
+  const session = { kind: 'session', detail: 'Codex' }
+  const far = { ...session, id: 'far', label: '显示应用程序使用的所有存储占用' }
+  const near = { ...session, id: 'near', label: far.label + ' · 显示存储占用' }
+  const index = await createIndex([far, near])
+  for (const query of ['显存占用 Codex', 'codex 显存', '显存']) {
+    assert.deepEqual(index.search(query), [near], query)
+  }
+})
+
+test('只有项目或操作时，拼音首字母和别名也不能远距离跳字', async () => {
+  const project = { kind: 'project', label: '模型在使用时会发生一些变化，配置' }
+  const action = { kind: 'action', label: '设置', terms: ['model experimental preview zone'] }
+  const near = { kind: 'project', label: '模型与配置' }
+  const index = await createIndex([project, action, near])
+  assert.deepEqual(index.search('mxpz'), [near])
+  assert.deepEqual(index.search('experimental zone'), [action])
+})
+
+test('跳字的起点和跨度必须由同一处命中满足，保留驼峰词首和字符归一化', async () => {
+  const noise = { label: 'A distant B · xayb' }
+  const camel = { label: 'xAyB' }
+  const accented = { label: 'Résumé' }
+  const index = await createIndex([noise, camel, accented])
+  assert.deepEqual(index.search('ＡＢ'), [camel])
+  assert.deepEqual(index.search('resme'), [accented])
+})
+
 test('会话 ID 可按原文或连续片段查找，支持跨字段组合，不匹配其他类型的内部 ID', async () => {
   const id = '019398dc-41ea-7131-b55b-f762702f15df'
   const session = { kind: 'session', id: 'codex:' + id, label: '索引优化', detail: '开发项目' }

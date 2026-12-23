@@ -78,6 +78,9 @@ export async function checkAggregate(page, project) {
   await open()
   await input.fill('Retired example')
   await option('Retired example').getByText('Archived', { exact: true }).waitFor()
+  // 「游」在标题开头，「存」在末尾。来源连续命中也不能放宽另一个词的跳字跨度。
+  await input.fill('游存 Codex')
+  await dialog.getByText('No results').waitFor()
   // 两条会话均命中标题和原话。等两段原话都返回后，旧标题的前缀不能抢占首位。
   await input.fill('游戏')
   const recent = option('设计游戏管线').filter({ hasText: '每个游戏自己绘制' })

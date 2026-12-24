@@ -129,6 +129,11 @@ function searchable(item) {
   return enabled(item) && (!item.children || item.children.some(searchable))
 }
 
+/** 原生 DSH 不能查看归档。Codex 和 ACP 通过展示 ID 认领会话，归档历史仍走各自的主视图导航。 */
+export function canOpenSession(row, providers) {
+  return !row.archived || providers.some(provider => provider.ownsSession?.(row.id))
+}
+
 /** 只将显式登记的菜单分支交给搜索。每层按原生 ID 找回当前子项，回调始终由 DSH 持有。 */
 export function menuActions(ctx, t, row, providers = []) {
   const session = row.kind === 'session'
@@ -154,7 +159,7 @@ export function menuActions(ctx, t, row, providers = []) {
     rows(current, path = []) {
       const entries = []
       const root = !path.length
-      if (root && !current && session && !row.archived) entries.push(action(t, 'openSession', row.run))
+      if (root && !current && session && canOpenSession(row, providers)) entries.push(action(t, 'openSession', row.run))
       for (const item of level(path)) {
         const provider = root ? owner(item.id) : undefined
         const key = root && !provider && menuKey(item)

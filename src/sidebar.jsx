@@ -161,12 +161,13 @@ export function sidebar(ctx, t) {
     const workspaces = rows.workspaces ?? ctx.workspaces.list.getSnapshot().items
     const source = { ...rows, workspaces, directory, untitled: ctx.locale.bind('workspace')('session.untitled') }
     const scope = directory || state.rows ? undefined : state.scope
-    if (recent) return { ...recentSidebarRows(source, recent, scope), open: browser.open }
+    const { open, notifyArchivedNotOpenable } = browser
+    if (recent) return { ...recentSidebarRows(source, recent, scope), open, notifyArchivedNotOpenable }
     // 只取渲染后的分组次序，成员仍取完整列表，避免「显示更多」截断结果。
     const order = Array.from(document.querySelectorAll('[data-row-key^="workspace:"]'), el => el.dataset.rowKey.slice(10))
     if (order.length) state.order = order
     const data = sidebarRows(source, state.order ?? [], scope)
-    const { actions = current.store?.actions, startSession, open, notifyArchivedNotOpenable } = browser
+    const { actions = current.store?.actions, startSession } = browser
     function expand(id, value) {
       if (!actions) return
       if (state.view?.groupBy === 'flat') actions.setGroupBy('workspace')

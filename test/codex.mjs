@@ -81,7 +81,9 @@ export async function codexFixture(home, env) {
         ? hits.map(item => ({ item, turnId: 'turn' })) : []),
       'thread/items/read': page(hits.filter(item => params?.itemIds?.includes(item.id)).map(item => ({ item, turnId: 'turn' }))),
       'thread/turns/list': page(params?.threadId === archived.id ? [{ id: 'saved-turn', items: hits }] : []),
-      'thread/read': { thread: { ...threads.find(item => item.id === params?.threadId), turns: [] } },
+      'thread/read': { thread: params?.threadId === archived.id
+        ? { ...archived, turns: [{ id: 'saved-turn', status: 'completed', items: hits }] }
+        : { ...threads.find(item => item.id === params?.threadId), turns: [] } },
       'config/read': { config: { model: 'local-one', model_provider: 'openai' } },
       'permissionProfile/list': page([{ id: ':read-only', allowed: true }]),
       'modelProvider/list': { data: [{ id: 'openai', name: 'Test' }], defaultProviderId: 'openai' },

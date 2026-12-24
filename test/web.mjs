@@ -165,15 +165,21 @@ async function checkWorkflow() {
     await key('Enter')
     await dialog.waitFor({ state: 'detached' })
   }
-  if (process.env.AGGREGATE_ONLY) return checkAggregate(page, project)
+  if (process.env.AGGREGATE_ONLY) return checkAggregate(page, project, typeQuery)
   if (process.env.REVEAL_ONLY) return checkReveal(page, project, choose, open)
   if (process.env.BENCH) return checkLatency(page, dialog, open, project)
   const main = page.locator('[data-slot="main"] [data-conversation-session]:visible')
   const editor = main.locator('[data-composer-input][contenteditable="true"]:visible')
+  // 输入与原生方向键可能合并成一次 selectionchange。让编辑器分别记录输入和移动后的选区。
+  async function moveLeft(gesture) {
+    await page.evaluate(() => new Promise(requestAnimationFrame))
+    await key(gesture)
+    await key(gesture)
+    await page.evaluate(() => new Promise(requestAnimationFrame))
+  }
   async function checkDraftCaret() {
     await editor.pressSequentially('Draft txt')
-    await key('ArrowLeft')
-    await key('ArrowLeft')
+    await moveLeft('ArrowLeft')
     await open()
     await key('Escape')
     await key('e')
@@ -219,8 +225,7 @@ async function checkWorkflow() {
   await key('Backspace')
   await checkDraftCaret()
 
-  await key('Shift+ArrowLeft')
-  await key('Shift+ArrowLeft')
+  await moveLeft('Shift+ArrowLeft')
   await open()
   await input.pressSequentially('Beta')
   // 输入栏在解锁时会尝试重新聚焦编辑器。搜索处于最上层时键盘仍应留在查询框。
@@ -381,7 +386,7 @@ async function checkWorkflow() {
   await page.getByRole('dialog').getByText('Search everywhere', { exact: true }).first().waitFor()
   await key('Escape')
   if (process.env.CODEX_PLUGIN) {
-    await checkAggregate(page, project)
+    await checkAggregate(page, project, typeQuery)
     for (const mode of ['aggregate', 'codex', 'acp:mock']) {
       const next = new URL(page.url())
       next.searchParams.set('mode', mode)
@@ -507,6 +512,7 @@ async function checkWorkflow() {
       } else if (mode === 'codex') {
         await open()
         await input.pressSequentially('CodexOnly')
+        await selected.filter({ hasText: 'CodexOnly' }).getByText('Projects', { exact: true }).waitFor()
         await key('ArrowRight')
         await dialog.getByText('New session here').click()
         await main.getByText('local-one', { exact: true }).first().waitFor()
@@ -525,6 +531,26 @@ async function checkWorkflow() {
         await checkDraftCaret()
         await choose('Agent Two')
         await main.getByText(/Agent Two/).first().waitFor()
+        // ACP 独立页没有聚合目录，归档后仍应能从会话菜单回到原目标。
+        const id = await main.getAttribute('data-conversation-session')
+        const history = page.locator('[data-slot="main"] [data-conversation-session="' + id + '"]')
+        await choose('AgentOnly')
+        await history.waitFor({ state: 'hidden' })
+        await open()
+        await typeQuery(title)
+        await selected.filter({ hasText: title }).waitFor()
+        await key('ArrowRight')
+        await dialog.getByText('Archive session', { exact: true }).click()
+        await dialog.waitFor({ state: 'hidden' })
+        await button('View options').click()
+        await page.getByText('All conversations (show archived)', { exact: true }).click()
+        await open()
+        await typeQuery(title)
+        await selected.getByText('Archived', { exact: true }).waitFor()
+        await key('ArrowRight')
+        await dialog.getByText('Open session', { exact: true }).click()
+        await history.waitFor()
+        assert.equal(await editor.innerText(), 'Draft text')
       }
     }
   }

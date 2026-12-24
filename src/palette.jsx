@@ -129,7 +129,7 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
     if (row.workspace && !row.workspaceId) {
       return change({ ...root, parent: currentLevel(row), title: row.label, choose: row })
     }
-    if (row.submenu || row.memberOf || row.archived) return drill(row)
+    if (row.submenu || row.memberOf) return drill(row)
     if (row.category) return change({ ...root, category: row.category })
     if (row.kind === 'model') {
       setSaving(true)

@@ -28,4 +28,6 @@ scope.effect(() => scope.searchEverywhere.register({
 
 外部会话来源可同时提供 `ownsSession(id)` 和 `userInputs({ query, sessions, signal, replies })`。前者只认领属于自己的展示 ID。后者收到去掉首尾空白的查询和当前范围内本来源的 `{ id, archived }` 列表，返回异步可迭代对象，逐批交付 `{ sessionId, snippet }` 数组。返回的 sessionId 必须是原展示 ID。当 `replies === true` 时也可交付 `{ sessionId, reply }`，其中 `reply` 取 `final`（最终回复）或 `commentary`（中途回复），不带正文。旧调用方省略此选项时只返回用户命中。每个会话按用户输入、最终回复、中途回复选取最高优先级，同级保留首次命中。未被认领的 ID 交给 DSH 原生查询，Host 再按目录与权限过滤。
 
+搜索也用 `ownsSession(id)` 区分归档会话的来源。已认领的会话按展示 ID 交给页面的会话导航打开，未认领的归档会话沿用 DSH 的取消归档提示。
+
 只读查询应核实消息角色、当前访问权限和完整查询的连续命中。只返回已发送的用户文本片段，禁止返回角色不明的混合摘要、凭据或工具结果。收到取消信号时停止后续读取。来源失败时保留已到达的结果，并由面板提示未能查完。详见[消息索引](user-input-index.md)。

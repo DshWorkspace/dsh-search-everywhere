@@ -1,6 +1,6 @@
 import { observeContributions } from './providers.js'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { menuActions } from './actions.js'
+import { canOpenSession, menuActions } from './actions.js'
 import { activeModels, modelRows } from './models.js'
 import { continuousMatches, createIndex, initialRows, refreshMatches } from './search.js'
 import { settingsRows } from './settings.js'
@@ -120,7 +120,8 @@ function directoryFor(page, provider) {
   function read(recent) {
     const data = page.getSidebar(recent, provider)
     if (!data) return blank
-    for (const row of data.sessions) row.run = () => row.archived ? data.notifyArchivedNotOpenable() : data.open(row.id)
+    for (const row of data.sessions) row.run = () => canOpenSession(row, page.providers.getSnapshot())
+      ? data.open(row.id) : data.notifyArchivedNotOpenable()
     // 首页的项目只有摘要，执行默认操作时才读取完整目录。
     for (const row of data.projects) row.run = () => {
       const full = directory()

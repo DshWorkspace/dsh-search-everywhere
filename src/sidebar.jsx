@@ -12,6 +12,8 @@ const slot = 'sidebar.workspaces'
 // 避免把隐藏来源重新列出，也避免在流式更新时遍历整个目录。
 function observeList(Native, state, ctx) {
   return function ObserveRows(rows) {
+    // 同一目录可能被投影成多棵展示树。只记录筛选后的原始目录，保留真实的操作目标。
+    const source = rows.sidebarSource ?? rows
     // 来源插件可能在浏览器外层筛选。等最终列表到达再判断，折叠和「显示更多」不影响成员资格。
     const request = state.request.getSnapshot()
     const locating = request && rows.revealSessionId === request.id && rows.onSessionRevealed === request.done
@@ -23,11 +25,11 @@ function observeList(Native, state, ctx) {
         request.done()
         ctx.contextMenus.notify(state.t('hiddenSession'), false)
       }
-      state.rows = rows
+      state.rows = source
       // 卸载时同一批服务可能已被释放，只在活动视图中读取所属清单。
-      state.filtered = !rows.sessionIds && (rows.list.ids.length !== ctx.sessions.list.getSnapshot().ids.length
-        || rows.workspaces.length !== ctx.workspaces.list.getSnapshot().items.length)
-    }, [rows, hidden, request])
+      state.filtered = !source.sessionIds && (source.list.ids.length !== ctx.sessions.list.getSnapshot().ids.length
+        || source.workspaces.length !== ctx.workspaces.list.getSnapshot().items.length)
+    }, [source, hidden, request])
     useLayoutEffect(() => () => {
       const last = state.rows
       if (!last) return

@@ -19,7 +19,7 @@ import { focusInput } from './reading.js'
 
 const categories = ['all', 'project', 'session', 'action', 'settings', 'model']
 const root = { category: 'all', query: '', index: 0 }
-const canExpand = row => row?.kind === 'project' || row?.kind === 'session' || row?.editor || row?.choices
+const canExpand = row => row?.kind === 'project' || row?.kind === 'session' || row?.editor || row?.choices || row?.submenu
 
 /** 每一层独立保存查询和光标位置。返回时恢复原列表，不重新发起会话操作。 */
 export function Palette({ page, ctx, enabled, used, t, close }) {
@@ -111,7 +111,8 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
   function drill(row) {
     if (row.kind === 'settings') return closeAndRun(row)
     const next = { ...root, parent: currentLevel(row), title: row.label }
-    if (row.kind === 'session') change({ ...next, target: row })
+    if (row.submenu) change({ ...next, ...row.submenu })
+    else if (row.kind === 'session') change({ ...next, target: row })
     else if (row.memberOf) change({ ...next, memberOf: row.memberOf })
     else {
       // 最近项目只带摘要，进入操作菜单后再取完整成员和树形展开状态。
@@ -128,7 +129,7 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
     if (row.workspace && !row.workspaceId) {
       return change({ ...root, parent: currentLevel(row), title: row.label, choose: row })
     }
-    if (row.memberOf || row.archived) return drill(row)
+    if (row.submenu || row.memberOf || row.archived) return drill(row)
     if (row.category) return change({ ...root, category: row.category })
     if (row.kind === 'model') {
       setSaving(true)

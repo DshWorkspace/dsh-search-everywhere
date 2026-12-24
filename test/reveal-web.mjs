@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { threadCount } from './codex.mjs'
+import { checkGroupMenus } from './group-menus-web.mjs'
 
 // 行挂载不代表可见。按实际滚动容器核对展开和动画完成后的目标位置。
 async function visibleRow(row) {
@@ -13,7 +14,7 @@ async function visibleRow(row) {
 }
 
 /** 只使用原生界面准备目录折叠、筛选、快捷键和副本。 */
-export async function checkReveal(page, project, choose) {
+export async function checkReveal(page, project, choose, open) {
   const label = 'Reveal current session in sidebar'
   const button = name => page.getByRole('button', { name, exact: true })
   const menu = name => page.getByRole('menuitem', { name, exact: true })
@@ -104,6 +105,8 @@ export async function checkReveal(page, project, choose) {
     await reveal.click()
     await visibleRow(original.locator('..').locator('[data-row-key^="session:"]'))
     assert.equal(await group.getAttribute('aria-expanded'), 'true')
+    assert.equal(await main.getAttribute('data-conversation-session'), id)
+    await checkGroupMenus(page, open, choose, group, original)
     assert.equal(await main.getAttribute('data-conversation-session'), id)
     await option('WorkSpace')
     console.log('通过逻辑分组和工作区原行定位验收')

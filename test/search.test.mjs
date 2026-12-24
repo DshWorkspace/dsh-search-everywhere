@@ -284,21 +284,72 @@ test('同名项目与会话按目标和原生权限区分，切换菜单状态�
   const t = key => labels.zh[key]
   const project = { id: 'p', kind: 'project', label: '示例', path: '/home/projects' }
   const session = { id: 's', kind: 'session', label: '示例', title: '示例' }
-  const projectMenu = menuActions(ctx, t, project, true)
-  const sessionMenu = menuActions(ctx, t, session, true)
-  const rows = [...sessionMenu.rows(), ...projectMenu.rows()]
+  const projectMenu = menuActions(ctx, t, project)
+  const sessionMenu = menuActions(ctx, t, session)
+  const rows = [...sessionMenu.rows(true), ...projectMenu.rows(true)]
   const index = await createIndex(rows)
   assert.deepEqual(index.search('rename').map(row => row.label), ['重命名当前会话', '重命名当前项目'])
   assert.deepEqual(index.search('示例'), [], '仅搜标题不应带出同名对象的操作')
   assert.deepEqual(index.search('fork'), [])
-  assert.deepEqual(menuActions(ctx, t, project, false).rows().map(row => row.label), ['Rename'])
+  assert.deepEqual(projectMenu.rows(false).map(row => row.label), ['Rename'])
   index.search('重命名工作区')[0].select()
   index.search('改名会话')[0].select()
   index.search('标记未读')[0].select()
   actions.session = [{ ...mark, label: 'Mark as read', icon: { key: 'workspace.markRead' } }]
-  assert.deepEqual(sessionMenu.rows().map(row => row.label), ['将当前会话标为已读'])
-  assert.deepEqual(refreshMatches(index.search('标记未读'), sessionMenu.rows()), [], '原生菜单复用 ID 后不能执行相反操作')
+  assert.deepEqual(sessionMenu.rows(true).map(row => row.label), ['将当前会话标为已读'])
+  assert.deepEqual(refreshMatches(index.search('标记未读'), sessionMenu.rows(true)), [], '原生菜单复用 ID 后不能执行相反操作')
   assert.deepEqual(selected, [['p', 'workspace.rename/rename'], ['s', 'session.rename/rename'], ['s', 'session.read-state/mark']])
+})
+
+test('第三方菜单按目标声明分支，多层选择始终经过最新的原生菜单', async () => {
+  const selected = []
+  const project = { id: 'p', kind: 'project', label: '文档', path: '/docs' }
+  const leaf = { id: 'formats/export/web/html', label: '网页' }
+  const web = { id: 'formats/export/web', label: '站点', children: [leaf] }
+  const branch = { id: 'formats/export', label: '导出', children: [web,
+    { id: 'formats/export/pdf', label: 'PDF', disabled: true },
+    { id: 'formats/export/remove', label: '清空', danger: true }] }
+  const toggle = { id: 'formats/track', label: '开始跟踪' }
+  const hidden = { id: 'formats/batch', label: '批量处理', children: [leaf] }
+  let items = [branch, toggle, hidden]
+  const ctx = { contextMenus: { resolve({ kind, value }) {
+    assert.equal(kind, 'workspace')
+    assert.equal(value.workspaceId, 'p')
+    return { source: { getSnapshot: () => items }, select: id => selected.push(id) }
+  } } }
+  const lifetime = new AbortController()
+  const providers = [{ signal: lifetime.signal, menus: {
+    workspace: {
+      [branch.id]: () => ({ terms: ['export'] }),
+      [toggle.id]: item => ({ currentLabel: item.label + '当前项目' }),
+    },
+    session: { [hidden.id]: () => ({}) },
+  } }]
+  const t = key => labels.zh[key]
+  const menu = menuActions(ctx, t, project, providers)
+  assert.deepEqual(menu.rows(true).map(row => row.label), ['导出', '开始跟踪当前项目'])
+  const [entry] = (await createIndex(menu.rows(true))).search('export')
+  assert.equal(entry.submenu.target, project)
+  assert.equal(entry.select, undefined)
+  const first = entry.submenu.menuPath
+  const children = menu.rows(false, first)
+  assert.deepEqual(children.map(row => row.label), ['站点'])
+  const second = children[0].submenu.menuPath
+  const [before] = menu.rows(false, second)
+  assert.equal(before.label, '网页')
+  items = [{ ...branch, children: [{ ...web, disabled: true }] }, { ...toggle, label: '停止跟踪' }]
+  before.select()
+  assert.deepEqual(menu.rows(false, second), [])
+  assert.deepEqual(menu.rows(true).map(row => row.label), ['停止跟踪当前项目'])
+  items = [{ ...branch, children: [{ ...web, children: [{ ...leaf, label: '页面' }] }] }]
+  const [updated] = menu.rows(false, second)
+  assert.equal(updated.label, '页面')
+  updated.select()
+  lifetime.abort()
+  updated.select()
+  assert.deepEqual(selected, [leaf.id])
+  assert.deepEqual(menu.rows(false, first), [])
+  assert.deepEqual(menu.rows(false), [])
 })
 
 test('等待新索引时保留命中顺序和最新回调，移除已撤销的候选', async () => {

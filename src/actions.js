@@ -14,7 +14,6 @@ const aliases = {
   markRead: ['标记已读', '标为已读', 'mark as read'], markUnread: ['标记未读', '标为未读', 'mark as unread'],
   forkSession: ['分叉会话', 'fork session'],
   renameProject: ['项目改名', '改名项目', '重命名项目', '工作区改名', '重命名工作区', 'rename workspace'],
-  pinProject: ['置顶项目', '置顶工作区', 'pin workspace'], unpinProject: ['取消置顶项目', '取消置顶工作区', 'unpin workspace'],
   focus: ['输入', '写消息', 'composer'], read: ['阅读', 'read'], bottom: ['到底', '最新消息', 'end'],
   pageUp: ['上滚', '向上滚动'], pageDown: ['下滚', '向下滚动'], previousTurn: ['上一条'], nextTurn: ['下一条'],
 }
@@ -119,29 +118,66 @@ function menuKey(item) {
     case 'session.read-state/mark': return icon === 'workspace.markRead' ? 'markRead' : 'markUnread'
     case 'session.fork/fork': return 'forkSession'
     case 'workspace.rename/rename': return 'renameProject'
-    case 'workspace-order.pin/pin': return icon === 'workspace.unpin' ? 'unpinProject' : 'pinProject'
   }
 }
 
-/** 两种入口都由原生菜单绑定目标并执行。直接搜索和项目菜单只列已接入项，保留原有会话扩展操作。 */
-export function menuActions(ctx, t, row, current) {
+function enabled(item) {
+  return item && !item.disabled && !item.danger && typeof item.label === 'string'
+}
+
+function searchable(item) {
+  return enabled(item) && (!item.children || item.children.some(searchable))
+}
+
+/** 只将显式登记的菜单分支交给搜索。每层按原生 ID 找回当前子项，回调始终由 DSH 持有。 */
+export function menuActions(ctx, t, row, providers = []) {
   const session = row.kind === 'session'
+  const kind = session ? 'session' : 'workspace'
+  const sources = providers.filter(provider => provider.menus?.[kind])
+  const owner = id => sources.find(provider => !provider.signal?.aborted && Object.hasOwn(provider.menus[kind], id))
   const resolution = ctx.contextMenus.resolve(session
     ? { kind: 'session', value: { sessionId: row.id, displayTitle: row.title } }
     : { kind: 'workspace', value: { workspaceId: row.id, path: row.path, displayTitle: row.label } })
+
+  function level(path) {
+    if (path.length && !owner(path[0])) return []
+    let items = resolution.source.getSnapshot()
+    for (const id of path) {
+      const parent = items.find(item => item.id === id)
+      if (!enabled(parent) || !parent.children) return []
+      items = parent.children
+    }
+    return items
+  }
   return {
     resolution,
-    rows() {
+    rows(current, path = []) {
       const entries = []
-      if (!current && session && !row.archived) entries.push(action(t, 'openSession', row.run))
-      for (const item of resolution.source.getSnapshot()) {
-        if (item.disabled || item.children || typeof item.label !== 'string') continue
-        const key = menuKey(item)
-        if (!key && (current || !session)) continue
+      const root = !path.length
+      if (root && !current && session && !row.archived) entries.push(action(t, 'openSession', row.run))
+      for (const item of level(path)) {
+        const provider = root ? owner(item.id) : undefined
+        const key = root && !provider && menuKey(item)
+        // 保留选中会话原有的单项扩展。未知子菜单不能仅凭文字或图标自动开放。
+        const sessionExtra = session && !current && !item.children
+        if (root && !provider && !key && !sessionExtra) continue
+        if (!searchable(item)) continue
+        const meta = provider?.menus[kind][item.id](item)
+        const label = key ? t(key) : meta?.currentLabel ?? item.label
+        const aliases = key ? terms(key) : meta?.terms ?? []
         entries.push({
-          kind: 'action', id: item.id, label: current ? t(key) : item.label,
-          targetLabel: current ? row.label : undefined, terms: key ? [item.label, ...terms(key)] : [],
-          select: () => resolution.select(item.id),
+          kind: 'action', id: JSON.stringify([kind, row.id, item.id]),
+          label: root && current ? label : item.label,
+          targetLabel: root && current ? row.label : undefined,
+          terms: root ? [current ? item.label : label, ...aliases] : [],
+          ...(item.children ? { submenu: { target: row, menuPath: [...path, item.id] } } : {
+            select() {
+              // 原生 select 会检查叶项，父级撤回或同 ID 切换操作时也不能执行旧命中。
+              if (provider && provider.signal?.aborted) return
+              const latest = level(path).find(next => next.id === item.id)
+              if (enabled(latest) && latest.label === item.label) resolution.select(item.id)
+            },
+          }),
         })
       }
       return entries

@@ -166,7 +166,7 @@ async function checkWorkflow() {
     await dialog.waitFor({ state: 'detached' })
   }
   if (process.env.AGGREGATE_ONLY) return checkAggregate(page, project)
-  if (process.env.REVEAL_ONLY) return checkReveal(page, project, choose)
+  if (process.env.REVEAL_ONLY) return checkReveal(page, project, choose, open)
   if (process.env.BENCH) return checkLatency(page, dialog, open, project)
   const main = page.locator('[data-slot="main"] [data-conversation-session]:visible')
   const editor = main.locator('[data-composer-input][contenteditable="true"]:visible')

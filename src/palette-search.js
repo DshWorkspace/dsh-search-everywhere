@@ -1,5 +1,5 @@
 import { observeContributions } from './providers.js'
-import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { menuActions } from './actions.js'
 import { activeModels, modelRows } from './models.js'
 import { continuousMatches, createIndex, initialRows, refreshMatches } from './search.js'
@@ -12,27 +12,39 @@ const empty = []
 const blank = { projects: empty, sessions: empty }
 
 // 只在需要时解析菜单。进入项目会话列表后会释放项目菜单，返回时要重新取得可用的选择回调。
-function useMenuActions(ctx, t, row, current) {
+function useMenuActions(ctx, t, row, current, providers, menuPath) {
   const [rows, setRows] = useState(empty)
+  const active = useRef()
+  // 同一个目标内逐层导航时沿用原来的解析和订阅，包括异步菜单。
   useLayoutEffect(() => {
     if (!row) {
       setRows(empty)
       return
     }
-    const menu = menuActions(ctx, t, row, current)
+    const menu = menuActions(ctx, t, row, providers)
     let previous
     function sync() {
-      const next = menu.rows()
+      const next = menu.rows(active.current.direct, active.current.path)
       // 其他会话的状态也会触发原生菜单更新，操作不变时保留已建好的全局搜索索引。
       if (previous?.length === next.length && next.every((item, i) =>
-        item.id === previous[i].id && item.label === previous[i].label)) return
+        item.id === previous[i].id && item.label === previous[i].label
+        && !!item.submenu === !!previous[i].submenu
+        && item.terms.length === previous[i].terms.length
+        && item.terms.every((term, j) => term === previous[i].terms[j]))) return
       previous = next
       setRows(next)
     }
+    active.current = { direct: current, path: menuPath, sync }
     const stop = menu.resolution.source.subscribe(sync)
     sync()
-    return () => { stop(); menu.resolution.dispose() }
-  }, [ctx, t, row, current])
+    return () => { active.current = undefined; stop(); menu.resolution.dispose() }
+  }, [ctx, t, row, providers])
+  useLayoutEffect(() => {
+    if (!active.current || active.current.path === menuPath && active.current.direct === current) return
+    active.current.direct = current
+    active.current.path = menuPath
+    active.current.sync()
+  }, [current, menuPath])
   return row ? rows : empty
 }
 
@@ -125,7 +137,7 @@ function directoryFor(page, provider) {
 
 /** 首页和分类共用导航目标。等待来源首次就绪期间，搜索输入、操作和设置不依赖侧栏。 */
 export function usePaletteSearch(ctx, page, view, used, t) {
-  const { category, parent, target, query } = view
+  const { category, parent, target, query, menuPath } = view
   const home = !parent && category === 'all' && !query.trim()
   const all = !parent && category === 'all' && !home
   const browsing = !parent && (all || category === 'session' || category === 'project')
@@ -148,7 +160,7 @@ export function usePaletteSearch(ctx, page, view, used, t) {
 
   let scope
   if (view.choose) scope = parent.category
-  else if (target?.kind === 'project') scope = 'action'
+  else if (!menuPath && target?.kind === 'project') scope = 'action'
   else if (!parent && !home && ['all', 'action', 'model'].includes(category)) scope = category
   const extra = useContributions(providers, scope, page.sessionId, target?.id ?? source.recent.project)
   const modelId = all || category === 'model' ? page.sessionId : undefined
@@ -160,8 +172,8 @@ export function usePaletteSearch(ctx, page, view, used, t) {
   const { recent } = source
   const session = current ? recent.sessions.find(row => row.id === page.sessionId) : target?.kind === 'session' && target
   const project = current ? recent.projects.find(row => row.id === recent.project) : target?.kind === 'project' && target
-  const sessionMenu = useMenuActions(ctx, t, session, current)
-  const projectMenu = useMenuActions(ctx, t, project, current)
+  const sessionMenu = useMenuActions(ctx, t, session, current, providers, menuPath)
+  const projectMenu = useMenuActions(ctx, t, project, current, providers, menuPath)
   const entries = useMemo(() => {
     if (view.editor) return empty
     if (target) return [...view.items ?? [], ...sessionMenu, ...projectMenu, ...extra.actions]

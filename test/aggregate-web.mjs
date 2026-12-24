@@ -142,6 +142,10 @@ export async function checkAggregate(page, project) {
 
   await open()
   await dialog.getByRole('tab', { name: 'Projects' }).click()
+  await input.fill('gzqgl')
+  await option('工作区管理').waitFor()
+  await input.fill('Codex')
+  assert.equal(await option('CodexOnly').getAttribute('aria-setsize'), '1', '同一来源的其他项目不应命中')
   await input.fill('Folder 72')
   await option('Folder 72').first().waitFor()
   await key('ArrowRight')

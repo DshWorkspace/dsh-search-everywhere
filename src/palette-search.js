@@ -169,8 +169,9 @@ export function usePaletteSearch(ctx, page, view, used, t) {
       const rows = view.choose.kind === 'model' ? extra.models : extra.actions
       const choice = rows.find(row => row.id === view.choose.id)
       if (!choice) return empty
+      // 选择目标项目时保留执行回调，清除操作或模型自身的检索别名。
       return source.directory().projects.map(project => ({
-        ...choice, id: project.id, workspaceId: project.id, label: project.label, detail: project.path, terms: project.terms,
+        ...choice, id: project.id, workspaceId: project.id, label: project.label, detail: project.path, terms: undefined,
       }))
     }
     if (view.memberOf) return source.directory().sessions.filter(row => row.project === view.memberOf)

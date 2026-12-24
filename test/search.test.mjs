@@ -411,7 +411,7 @@ test('切换范围后停止转写旧索引，保留已准备好的拼音供下�
   assert.deepEqual((await createIndex([first], undefined, cache)).search('srk'), [first])
 })
 
-test('聚合目录按来源查询同名会话和项目，显示归档记录且只保留一个合并项目', async () => {
+test('聚合目录可按来源区分同名会话，来源名不匹配合并项目', async () => {
   const ids = ['one', 'two']
   const byId = Object.fromEntries(ids.map(id => [id, { id, title: '同名', displayTitle: '同名', retainedBy: {}, updatedAt: 1 }]))
   const directory = { sessionSource: id => id === 'one' ? 'Aster' : 'Orchid', workspaceSources: () => ['Aster', 'Orchid'] }
@@ -422,6 +422,21 @@ test('聚合目录按来源查询同名会话和项目，显示归档记录且�
   }, [])
   assert.equal(data.projects.length, 1)
   const index = await createIndex([...data.projects, ...data.sessions])
-  assert.deepEqual(index.search('Orchid').map(row => row.id).sort(), ['p', 'two'])
+  assert.deepEqual(index.search('Orchid').map(row => row.id), ['two'])
   assert.equal(index.search('Orchid 同名')[0].archived, true)
+})
+
+test('聚合项目按名称和路径匹配，不使用隐藏的来源别名', async () => {
+  const paths = ['C:/Projects/SKSE/ModernInputSystem', '~/test', 'D:/Projects/StS2Net',
+    '~/Projects/CodexLimitationOverlay', '~/Projects/Everything', '~/Projects/BilibiliExtender']
+  const workspaces = paths.map(path => ({ workspaceId: path, path, title: path.split('/').at(-1), sessionIds: [] }))
+  const { projects } = sidebarRows({
+    list: { ids: [], byId: {}, projectionsBySession: {} },
+    directory: { workspaceSources: () => ['Codex'] },
+    workspaces, rowState: { pinnedSessionIds: [], archivedSessionIds: [] },
+  }, [])
+  const index = await createIndex(projects)
+  assert.deepEqual(index.search('Codex').map(row => row.label), ['CodexLimitationOverlay'])
+  assert.deepEqual(index.search('SKSE').map(row => row.label), ['ModernInputSystem'])
+  assert.deepEqual(index.search('Codex SKSE'), [])
 })

@@ -33,7 +33,6 @@ export function sidebarRows(source, order, scope) {
   const projects = groups.filter(group => available.has(group.key)
     && (!scope?.projects || scope.projects.has(group.key))).map(group => ({
     id: group.key, label: group.label, path: group.cwd, kind: 'project',
-    terms: source.directory?.workspaceSources(group.key),
     expanded: groupExpansion[group.key] ?? branches.has(group.key),
   })).sort((a, b) => (ranks.get(a.id) ?? Infinity) - (ranks.get(b.id) ?? Infinity))
   const owners = new Map()

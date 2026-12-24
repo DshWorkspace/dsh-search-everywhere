@@ -32,6 +32,8 @@ async function checkEveryRow(page, list, direction) {
     visible.full.forEach(index => seen.add(index))
     if (direction === 'PageDown' ? visible.end : visible.top <= 1) break
     await page.keyboard.press(direction)
+    // 等滚动事件提交本屏的虚拟行，再按屏幕矩形统计。
+    await page.evaluate(() => new Promise(requestAnimationFrame))
   }
   assert.equal(seen.size, total, direction + ' 翻屏期间漏掉了结果')
 }
@@ -65,6 +67,13 @@ export async function checkResults(page, dialog, open, runtime) {
   }), '项目目录应位于名称下方')
   const second = list.getByRole('option').nth(1)
   await second.locator('[data-drill]').click()
+  const inset = await dialog.getByRole('button', { name: /Back/ }).evaluate(button => {
+    const header = button.closest('header')
+    const style = getComputedStyle(header)
+    return header.getBoundingClientRect().bottom - button.getBoundingClientRect().bottom
+      - parseFloat(style.borderBottomWidth) - parseFloat(style.paddingBottom)
+  })
+  assert.ok(Math.abs(inset) < 1, '返回行下方不应在页头内边距之外再留白 ' + inset + 'px')
   await key('Escape')
   assert.equal(await second.getAttribute('aria-selected'), 'true')
   await list.hover()

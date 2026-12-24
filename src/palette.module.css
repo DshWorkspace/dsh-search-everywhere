@@ -1,3 +1,7 @@
+.dialog .headerGroup {
+  margin-bottom: 0;
+}
+
 .footer button .keys {
   display: contents;
 }
@@ -73,7 +77,6 @@
 
   .dialog .title > div {
     gap: 4px;
-    margin: 0;
     flex-wrap: nowrap;
   }
 

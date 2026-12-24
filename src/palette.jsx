@@ -19,6 +19,7 @@ import { focusInput } from './reading.js'
 
 const categories = ['all', 'project', 'session', 'action', 'settings', 'model']
 const root = { category: 'all', query: '', index: 0 }
+const headerGroup = guide.guideExampleHeader + ' ' + styles.headerGroup
 const canExpand = row => row?.kind === 'project' || row?.kind === 'session' || row?.editor || row?.choices || row?.submenu
 
 /** 每一层独立保存查询和光标位置。返回时恢复原列表，不重新发起会话操作。 */
@@ -197,7 +198,7 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
       <header className={directory.header}>
         <div className={guide.guideTitleRow + ' ' + styles.title}>
           <h2 className={preset.title}>{t('open')}</h2>
-          <div className={guide.guideExampleHeader}>
+          <div className={headerGroup}>
             <Tag tone="quiet">{t('shift')}</Tag>
             <Switch checked={shift} onChange={value => enabled.set(value)} label={t('shift')} title={t('shift')} />
             <Button className={guide.guideClose} aria-label={t('close')} onClick={dismiss}>
@@ -210,7 +211,7 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
           aria-controls={prefix + 'results'} aria-activedescendant={at >= 0 ? prefix + at : undefined}
           placeholder={view.title ?? t('placeholder')} value={view.query}
           onChange={event => change({ ...view, query: event.target.value, index: 0, offset: 0, manual: false })} />
-        {view.parent ? <div className={guide.guideExampleHeader}>
+        {view.parent ? <div className={headerGroup}>
           <Button size="sm" onClick={back}>← {t('back')}</Button>
           <span className={directory.rowName} title={view.title}>{view.title}</span>
         </div> : <SegmentedTabs size="sm" items={tabs} value={view.category} onChange={category} label={t('categories')} />}

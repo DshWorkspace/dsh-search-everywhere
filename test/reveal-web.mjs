@@ -47,7 +47,7 @@ export async function checkReveal(page, project, choose, open) {
   await choose('Reveal in Sidebar')
   await visibleRow(draft)
   await button('Search sessions').click()
-  const query = page.getByPlaceholder('Search session names')
+  const query = page.locator('[data-sidebar-workspace-header]').getByRole('textbox')
   // Firefox 的 fill 只有组字结束事件，下一次双 Shift 需要前一次输入有真实的按键释放。
   await query.pressSequentially('Nothing like this')
   await draft.waitFor({ state: 'detached' })

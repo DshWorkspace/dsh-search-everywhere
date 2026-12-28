@@ -53,8 +53,9 @@ export async function checkActions(page, open, first, second) {
   await input.pressSequentially('改名 ')
   await selected.getByText('Focused conversation').waitFor()
   await renameProject.click()
-  const workspaceName = page.getByRole('dialog', { name: 'Rename workspace' }).getByRole('textbox')
+  const workspaceName = page.getByRole('dialog', { name: /^(Rename|Edit) workspace$/ }).getByRole('textbox')
   await workspaceName.waitFor()
+  const workspaceAction = await page.getByRole('dialog', { name: 'Edit workspace' }).isVisible() ? 'Edit workspace…' : 'Rename'
   assert.equal(await workspaceName.inputValue(), 'Alpha')
   await key('Escape')
   await workspaceName.waitFor({ state: 'detached' })
@@ -62,7 +63,7 @@ export async function checkActions(page, open, first, second) {
   await drill('Folder 0', 'Projects')
   await panel.getByText('Browse project sessions').click()
   await key('Escape')
-  await execute('rename', 'Rename')
+  await execute('rename', workspaceAction)
   await workspaceName.waitFor()
   assert.equal(await workspaceName.inputValue(), 'Folder 0')
   await workspaceName.pressSequentially('Other project')
@@ -77,7 +78,7 @@ export async function checkActions(page, open, first, second) {
   await execute('unpin', 'Unpin current session')
   await session(first).locator('[aria-label="Pin session"]').waitFor({ state: 'attached' })
   await drill('Alpha', 'Projects')
-  await panel.getByText('Rename', { exact: true }).waitFor()
+  await panel.getByText(workspaceAction, { exact: true }).waitFor()
   assert.equal(await panel.getByText(/Archive all sessions|Delete workspace/).count(), 0)
   if (process.env.ORDER_PLUGIN) {
     await execute('置顶 ', 'Pin workspace')

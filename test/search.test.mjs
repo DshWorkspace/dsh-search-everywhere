@@ -321,6 +321,19 @@ test('同名项目与会话按目标和原生权限区分，切换菜单状态�
   assert.deepEqual(sessionMenu.rows(true).map(row => row.label), ['将当前会话标为已读'])
   assert.deepEqual(refreshMatches(index.search('标记未读'), sessionMenu.rows(true)), [], '原生菜单复用 ID 后不能执行相反操作')
   assert.deepEqual(selected, [['p', 'workspace.rename/rename'], ['s', 'session.rename/rename'], ['s', 'session.read-state/mark']])
+
+  // 新宿主将改名合入编辑工作区，沿用旧关键词和新菜单的权限、回调。
+  const edit = { id: 'workspace.edit/edit', label: 'Edit workspace…' }
+  actions.workspace = [edit]
+  const current = await createIndex(projectMenu.rows(true))
+  const submenu = await createIndex(projectMenu.rows(false))
+  assert.equal(current.search('rename')[0].label, '重命名当前项目')
+  assert.equal(submenu.search('改名')[0].label, edit.label)
+  current.search('edit workspace')[0].select()
+  actions.workspace = [{ ...edit, disabled: true }]
+  assert.deepEqual(projectMenu.rows(true), [])
+  submenu.search('rename')[0].select()
+  assert.deepEqual(selected.slice(3), [['p', edit.id]])
 })
 
 test('第三方菜单按目标声明分支，多层选择始终经过最新的原生菜单', async () => {

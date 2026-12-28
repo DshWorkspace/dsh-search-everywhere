@@ -601,7 +601,9 @@ async function checkWorkflow() {
   }
   if (!process.env.CODEX_PLUGIN) {
     await button('Plugins').click()
-    const toggle = page.locator('[data-plugin-package="' + pkg.name + '"]').getByRole('switch')
+    // 两代宿主都在详情页提供开关，列表行在新版中只负责打开详情。
+    await page.locator('[data-plugin-package="' + pkg.name + '"]').getByRole('button', { name: pkg.name }).click()
+    const toggle = page.getByRole('switch', { name: 'Enable ' + pkg.name, exact: true })
     await toggle.click()
     await button('Search everywhere').waitFor({ state: 'detached' })
     await button('Reveal current session in sidebar').waitFor({ state: 'detached' })

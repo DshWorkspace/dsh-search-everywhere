@@ -7,13 +7,13 @@ export async function checkSettings(page, open, mode) {
   const input = panel.getByRole('searchbox')
   const settings = page.locator('[data-shortcut-modal="settings"]')
   const active = panel.locator('[role="option"][aria-selected="true"]')
-  async function find(query) {
+  async function find(query, expected = active) {
     await open()
     await key('Shift+Tab')
     await key('Shift+Tab')
     assert.equal(await panel.getByRole('tab', { name: 'Settings' }).getAttribute('aria-selected'), 'true')
     await input.pressSequentially(query)
-    await active.waitFor()
+    await expected.waitFor()
   }
   async function dismiss() {
     await key('Escape')
@@ -55,6 +55,17 @@ export async function checkSettings(page, open, mode) {
     await find('general')
     await key('Enter')
     await settings.locator('nav [aria-current="true"]').waitFor()
+    // 旧版提供独立开关，新版已从原生设置中移除。搜索结果应与当前宿主一致。
+    const preview = 'Enable new file preview'
+    const hasPreview = await settings.getByRole('switch', { name: preview }).isVisible()
+    await dismiss()
+    await find(preview, hasPreview ? active.getByText(preview) : panel.getByText('No results'))
+    if (hasPreview) {
+      await key('Enter')
+      await panel.getByRole('switch', { name: preview }).waitFor()
+      await key('Escape')
+      await input.waitFor()
+    }
     await dismiss()
   }
   if (mode === 'codex') {

@@ -117,7 +117,8 @@ function menuKey(item) {
     case 'session.id/copy': return 'copySessionId'
     case 'session.read-state/mark': return icon === 'workspace.markRead' ? 'markRead' : 'markUnread'
     case 'session.fork/fork': return 'forkSession'
-    case 'workspace.rename/rename': return 'renameProject'
+    case 'workspace.rename/rename':
+    case 'workspace.edit/edit': return 'renameProject'
   }
 }
 

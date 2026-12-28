@@ -16,7 +16,7 @@
 
 搜索「外观」「性能与用量」可直接调整，按 → 也能到原设置页查看。安装 Codex 插件后还能搜索默认模型、默认思考强度、后台预读和标题设置。
 
-支持独立安装，也能与 `dsh-for-codex` 和 `dsh-ws-manager` 共用。已在 DSH Web `0.3.0-rc.2` 的 Chromium 和 Firefox 环境验证。
+同一安装包面向 DSH Web `0.4.x` 和 `0.3.x`。独立安装已在 Chromium 验证 `0.4.0-rc.1` 和 `0.3.0-rc.2`，在 Firefox 验证 `0.3.0-rc.2`。搭配 `dsh-for-codex` 或 `dsh-ws-manager` 时，请选用支持当前 DSH 的配套版本。
 
 [安装与使用](manual/安装指南.md)
 

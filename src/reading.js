@@ -36,8 +36,10 @@ export function readConversation(action) {
   area.scrollBy(0, distance ?? (delta < 0 ? -area.scrollTop : area.scrollHeight))
 }
 
-/** 默认聚焦主会话。浮层返回时按原输入框所属会话恢复编辑器选区。 */
+/** 默认聚焦主会话，浮层返回时恢复原会话选区。输入栏未挂载或不可用时将按键留给浏览器。 */
 export function focusInput(ctx, id = ctx.uiWorkspace.selection.getSnapshot().sessionId) {
   const scope = id && ctx.sessions.scope(id)
-  if (scope) scope.get('conversation')?.input.for(scope).focus()
+  if (!scope) return false
+  scope.get('conversation')?.input.for(scope).focus()
+  return document.activeElement?.matches('[data-composer-input][contenteditable="true"]')
 }

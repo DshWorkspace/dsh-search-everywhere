@@ -1,5 +1,5 @@
-/** 只允许两次独立、完整的 Shift 按下和释放。按住选字、修饰其他键时丢弃整段。 */
-export function shiftGesture() {
+/** 单按 / 和双击 Shift 共用 DSH 的按键仲裁。任何其他按键都会打断双击。 */
+export function keyboardGestures(focusInput) {
   let pressed, released
   function reset() {
     pressed = released = undefined
@@ -8,10 +8,15 @@ export function shiftGesture() {
     down(input, time) {
       if (input.type === 'reset') return reset()
       const { context, gesture: key } = input
-      if (pressed || context.modal || context.region === 'terminal' || key.composing || key.defaultPrevented
-        || key.repeat || key.alt || key.control || key.meta || !['ShiftLeft', 'ShiftRight'].includes(key.code)) {
-        return reset()
+      if (context.modal || context.region === 'terminal' || key.composing || key.defaultPrevented
+        || key.repeat || key.alt || key.control || key.meta) return reset()
+      if (key.code === 'Slash') {
+        reset()
+        // DSH 还会把 contenteditable="plaintext-only" 的编辑器归为普通页面。
+        if (!key.shift && context.region === 'page' && !context.target?.isContentEditable && focusInput()) input.consume()
+        return
       }
+      if (pressed || !['ShiftLeft', 'ShiftRight'].includes(key.code)) return reset()
       pressed = { code: key.code, time }
     },
     up(code, time) {
@@ -24,13 +29,13 @@ export function shiftGesture() {
   }
 }
 
-/** DSH 已在控件处理后标注组字、终端和遮罩状态。仅补充其固定序列未提供的 keyup。 */
-export function listenForShift(shortcuts, enabled, open) {
-  const gesture = shiftGesture()
+/** 只有双击 Shift 需要额外监听按键释放，并受搜索面板里的开关控制。 */
+export function listenForGestures(shortcuts, shiftEnabled, open, focusInput) {
+  const gesture = keyboardGestures(focusInput)
   const dispose = shortcuts.observeFixedInput(input => gesture.down(input, performance.now()))
   const release = event => {
     if (gesture.up(event.code, performance.now()) && !event.defaultPrevented && !event.isComposing
-      && enabled.getSnapshot()) open()
+      && shiftEnabled.getSnapshot()) open()
   }
   window.addEventListener('keyup', release)
   return () => {

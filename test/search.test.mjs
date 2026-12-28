@@ -4,7 +4,7 @@ import './paging.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createIndex, initialRows, refreshMatches, updateRecent } from '../src/search.js'
-import { shiftGesture } from '../src/keyboard.js'
+import { keyboardGestures } from '../src/keyboard.js'
 import { recentSidebarRows, sidebarRows, adjacent } from '../src/navigation.js'
 import { settingsRows } from '../src/settings.js'
 import { modelRows } from '../src/models.js'
@@ -174,8 +174,29 @@ test('切回最近访问的会话，过滤已消失的记录，不因列表更�
   assert.deepEqual(initialRows(rows, 'old', 'a', updateRecent(recent, 'old')).map(row => row.id), ['new', 'else'])
 })
 
+test('只有页面上的单个 / 能聚焦，输入框不可用时保留默认行为', () => {
+  const calls = []
+  let available = true
+  const gesture = keyboardGestures(() => { calls.push('focus'); return available })
+  function slash(key = {}, context = {}) {
+    gesture.down({
+      type: 'keydown', gesture: { code: 'Slash', ...key }, context: { region: 'page', modal: null, ...context },
+      consume: () => calls.push('consume'),
+    }, 0)
+  }
+  for (const flag of ['shift', 'alt', 'control', 'meta', 'repeat', 'composing', 'defaultPrevented']) slash({ [flag]: true })
+  for (const context of [{ region: 'editable' }, { region: 'terminal' }, { modal: 'settings' },
+    { target: { isContentEditable: true } }]) slash({}, context)
+  assert.deepEqual(calls, [])
+  slash()
+  assert.deepEqual(calls, ['focus', 'consume'])
+  available = false
+  slash()
+  assert.deepEqual(calls, ['focus', 'consume', 'focus'])
+})
+
 test('区分双击与按住、组合、切焦、输入法、终端和模态交互', () => {
-  const gesture = shiftGesture()
+  const gesture = keyboardGestures()
   const shift = { code: 'ShiftLeft', shift: true }
   const plain = { modal: null, region: 'editable' }
   const press = (at, key = shift, context = plain) => gesture.down({ type: 'keydown', gesture: key, context }, at)
@@ -184,6 +205,7 @@ test('区分双击与按住、组合、切焦、输入法、终端和模态交�
   assert.equal(tap(188), true)
   for (const interrupt of [
     time => press(time, { ...shift, code: 'KeyX' }),
+    time => press(time, { code: 'Slash' }),
     time => press(time, { ...shift, repeat: true }),
     time => press(time, { ...shift, composing: true }),
     time => press(time, shift, { modal: 'settings', region: 'page' }),

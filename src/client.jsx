@@ -5,7 +5,7 @@ import { Button, IconSearchOutlineRegular, closeTopModal, modalSelector } from '
 import { useSyncExternalStore } from 'react'
 import { labels, locale } from './labels.js'
 import { actionRows, commands, terms } from './actions.js'
-import { listenForShift } from './keyboard.js'
+import { listenForGestures } from './keyboard.js'
 import { sidebar } from './sidebar.jsx'
 import { updateRecent } from './search.js'
 import { Palette } from './palette.jsx'
@@ -97,7 +97,7 @@ export function apply(ctx) {
   ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
     name: 'sidebar.footer.action', id: locale, locale, inject: () => ({ show }),
   }, Launcher))
-  ctx.effect(() => listenForShift(ctx.shortcuts, enabled, show))
+  ctx.effect(() => listenForGestures(ctx.shortcuts, enabled, show, actions.commands.focus))
   register(ctx, 'open', t, show)
   for (const [key, run] of Object.entries(actions.commands)) register(ctx, key, t, run)
 }

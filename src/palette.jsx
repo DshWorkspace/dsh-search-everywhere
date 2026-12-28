@@ -87,7 +87,7 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
     const { target } = page
     if (target !== document.activeElement || !target?.matches('[data-composer-input]')) return
     const id = target.closest('[data-conversation-session]')?.dataset.conversationSession
-    if (id) focusInput(ctx, id)
+    if (id) return focusInput(ctx, id)
   }
   function back() {
     if (view.parent) change(view.parent)
@@ -96,9 +96,10 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
   function category(key) {
     change({ ...root, category: key, query: view.query })
   }
-  // 先完成原生弹窗的回焦，再把键盘交给目标页面。
   async function closeAndRun(row) {
-    flushSync(close)
+    const restoredDraft = dismiss()
+    // Lexical 在微任务里提交选区。立即转移焦点会把弹窗回焦产生的行首位置存回草稿。
+    if (restoredDraft) await Promise.resolve()
     try {
       await row.run(row.workspaceId)
     } catch (error) {

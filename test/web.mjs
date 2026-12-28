@@ -291,6 +291,13 @@ async function checkWorkflow() {
   await button('Send message').click()
   await main.getByText('Paragraph 94', { exact: true }).waitFor()
   const history = main.locator('[data-conversation-scroll]')
+  // 单击历史正文后，焦点可能落在消息列表内部，而不是阅读命令聚焦的滚动容器。
+  await editor.click()
+  await history.getByText('Paragraph 94', { exact: true }).click()
+  assert.equal(await editor.evaluate(el => el === document.activeElement), false)
+  await key('Slash')
+  assert.equal(await editor.evaluate(el => el === document.activeElement), true, '单击历史正文后按 / 应回到输入框')
+  assert.equal((await editor.innerText()).trim(), '')
   await choose('page up')
   assert.equal(await history.evaluate(el => el === document.activeElement && el.scrollTop + el.clientHeight < el.scrollHeight - 100), true)
   const position = await history.evaluate(el => el.scrollTop)

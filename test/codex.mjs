@@ -67,7 +67,9 @@ export async function codexFixture(home, env) {
     const hits = params?.archived || params?.threadId === archived.id
       ? [{ id: 'saved', type: 'userMessage', content: [{ type: 'text', text: '归档用户原话' }] },
         { id: 'older', type: 'userMessage', content: [{ type: 'text', text: '正在制作一个游戏' }] },
-        { id: 'process', type: 'agentMessage', phase: 'commentary', text: '助手专用词 归档过程' }]
+        { id: 'process', type: 'agentMessage', phase: 'commentary', text: '助手专用词 归档过程' },
+        { id: 'ask', type: 'agentMessage', phase: 'final_answer', delivery: 'async', text: 'Choose a location',
+          questions: [{ title: 'Choose a location', options: ['Local', 'Remote'] }] }]
       : messages
     const found = hits.filter(item => (item.text ?? item.content[0].text).includes(params?.searchTerm))
     const result = {

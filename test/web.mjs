@@ -170,12 +170,24 @@ async function checkWorkflow() {
   if (process.env.BENCH) return checkLatency(page, dialog, open, project)
   const main = page.locator('[data-slot="main"] [data-conversation-session]:visible')
   const editor = main.locator('[data-composer-input][contenteditable="true"]:visible')
-  // 输入与原生方向键可能合并成一次 selectionchange。让编辑器分别记录输入和移动后的选区。
+  // 浏览器可能在下一帧之后才发出 selectionchange。等编辑器收到两次左移的最终选区再打开搜索。
   async function moveLeft(gesture) {
-    await page.evaluate(() => new Promise(requestAnimationFrame))
+    const movement = await editor.evaluateHandle(el => {
+      const target = getSelection().focusOffset - 2
+      const state = { ready: false }
+      function changed() {
+        const { focusNode, focusOffset } = getSelection()
+        if (!el.contains(focusNode) || focusOffset !== target) return
+        document.removeEventListener('selectionchange', changed)
+        state.ready = true
+      }
+      document.addEventListener('selectionchange', changed)
+      return state
+    })
     await key(gesture)
     await key(gesture)
-    await page.evaluate(() => new Promise(requestAnimationFrame))
+    await page.waitForFunction(state => state.ready, movement)
+    await movement.dispose()
   }
   async function checkDraftCaret() {
     await editor.pressSequentially('Draft txt')

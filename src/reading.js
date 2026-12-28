@@ -1,7 +1,8 @@
 /** 只处理主会话中的可见滚动区，右栏、终端和预览保持自己的键盘行为。 */
-function viewport() {
+function viewport(sessionId) {
   return [...document.querySelectorAll('[data-slot="main"] [data-conversation-scroll]')]
-    .find(node => node.getClientRects().length && !node.closest('[hidden], [inert]'))
+    .find(node => node.getClientRects().length && !node.closest('[hidden], [inert]')
+      && (!sessionId || node.closest('[data-conversation-session]')?.dataset.conversationSession === sessionId))
 }
 
 /** 先把焦点交给阅读区域，后续方向、翻页和首尾键仍由浏览器滚动。 */
@@ -40,6 +41,14 @@ export function readConversation(action) {
 export function focusInput(ctx, id = ctx.uiWorkspace.selection.getSnapshot().sessionId) {
   const scope = id && ctx.sessions.scope(id)
   if (!scope) return false
+  // 问答卡片覆盖输入栏时，DSH 仍保留隐藏的草稿编辑器。折叠或只读的卡片没有可聚焦的回答框。
+  const question = viewport(id)?.querySelector(':scope > [data-composer-seat] [data-question-key]')
+  if (question) {
+    const answer = question.querySelector('textarea:enabled:not([readonly])')
+    if (!answer) return false
+    answer.focus()
+    return document.activeElement === answer
+  }
   scope.get('conversation')?.input.for(scope).focus()
   return document.activeElement?.matches('[data-composer-input][contenteditable="true"]')
 }

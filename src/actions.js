@@ -23,6 +23,19 @@ export function terms(key) {
   return [labels.en[key], labels.zh[key], ...aliases[key] ?? []]
 }
 
+/** 定位始终读取主视图。分栏可能重现同一会话，打开菜单后也可能已经切换目标。 */
+export function sessionBarReveal(selection, phase, reveal) {
+  const available = target => !target.embedded && phase.getSnapshot() === 'ready'
+    && selection.getSnapshot().sessionId === target.sessionId
+  return {
+    observe: target => target.embedded ? [] : [selection, phase],
+    resolve: target => available(target) ? {} : null,
+    run(target, signal) {
+      if (!signal.aborted && available(target)) reveal()
+    },
+  }
+}
+
 /** 每次执行直接快捷键时读取当前目标，不能复用上一次打开面板时的会话。 */
 export function commands(ctx, getSidebar, recent, reveal) {
   function switchProject(data, project) {

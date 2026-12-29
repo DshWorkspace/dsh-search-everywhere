@@ -4,7 +4,8 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { Button, IconSearchOutlineRegular, closeTopModal, modalSelector } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useSyncExternalStore } from 'react'
 import { labels, locale } from './labels.js'
-import { actionRows, commands, terms } from './actions.js'
+import { actionRows, commands, sessionBarReveal, terms } from './actions.js'
+import { RevealIcon } from './reveal.jsx'
 import { listenForGestures } from './keyboard.js'
 import { sidebar } from './sidebar.jsx'
 import { updateRecent } from './search.js'
@@ -63,6 +64,11 @@ export function apply(ctx) {
   const recent = createSnapshotStore([])
   const used = createSnapshotStore([])
   const { selection } = ctx.uiWorkspace
+  ctx.inject(['dshSessionBar'], scope => scope.effect(() => scope.dshSessionBar.register({
+    id: 'dsh-search-everywhere/reveal', label: () => t('reveal'), Icon: RevealIcon,
+    mobileArea: 'more', defaultIconOnly: true,
+    ...sessionBarReveal(selection, phase, reveal),
+  })))
   const actions = commands(ctx, getSidebar, recent, reveal)
   const show = (category, launcher) => {
     if (panel.getSnapshot()) return

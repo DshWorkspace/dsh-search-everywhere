@@ -8,8 +8,33 @@ import { keyboardGestures } from '../src/keyboard.js'
 import { recentSidebarRows, sidebarRows, adjacent } from '../src/navigation.js'
 import { settingsRows } from '../src/settings.js'
 import { modelRows } from '../src/models.js'
-import { menuActions } from '../src/actions.js'
+import { menuActions, sessionBarReveal } from '../src/actions.js'
 import { labels } from '../src/labels.js'
+
+test('信息栏定位只接受当前主会话，忽略分栏、未就绪的侧栏、已切换及已撤销的操作', () => {
+  let current = 'codex:one'
+  let ready = false
+  const selection = { getSnapshot: () => ({ sessionId: current }) }
+  const phase = { getSnapshot: () => ready ? 'ready' : 'pending' }
+  const calls = []
+  const action = sessionBarReveal(selection, phase, () => calls.push(current))
+  const target = { sessionId: current, embedded: false }
+  const embedded = { ...target, embedded: true }
+  const { signal } = new AbortController()
+  assert.deepEqual(action.observe(target), [selection, phase])
+  assert.equal(action.resolve(target), null)
+  action.run(target, signal)
+  ready = true
+  assert.equal(action.resolve(embedded), null)
+  action.run(embedded, signal)
+  assert.ok(action.resolve(target))
+  action.run(target, signal)
+  action.run(target, AbortSignal.abort())
+  current = 'fixture:one'
+  assert.equal(action.resolve(target), null)
+  action.run(target, signal)
+  assert.deepEqual(calls, ['codex:one'])
+})
 
 test('标题、路径、拼音首字母和多词跨字段搜索，相关结果先于项目命中', async () => {
   const items = [

@@ -123,10 +123,13 @@ function directoryFor(page, provider) {
     for (const row of data.sessions) row.run = () => canOpenSession(row, page.providers.getSnapshot())
       ? data.open(row.id) : data.notifyArchivedNotOpenable()
     // 首页的项目只有摘要，执行默认操作时才读取完整目录。
-    for (const row of data.projects) row.run = () => {
-      const full = directory()
-      full.expand(row.id, true)
-      full.startSession(row.id)
+    for (const row of data.projects) {
+      row.reveal = () => directory().revealProject(row.id)
+      row.run = () => {
+        const full = directory()
+        full.expand(row.id, true)
+        full.startSession(row.id)
+      }
     }
     return data
   }

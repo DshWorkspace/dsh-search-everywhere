@@ -106,6 +106,9 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
       ctx.contextMenus.notify(error.message || t('failed'), false)
     }
   }
+  function revealProject(row) {
+    if (!saving) return closeAndRun({ run: row.reveal })
+  }
   function currentLevel(row) {
     // 触摸和点击可以直接选中另一行，返回时以实际打开的目标为准。
     return { ...view, index: results.indexOf(row), offset: scroll.list.current.scrollTop, manual: true }
@@ -166,7 +169,14 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
       if (!event.repeat) back()
       return
     }
-    if (saving || event.target !== input.current || (event.shiftKey && event.key !== 'Tab')) return
+    if (saving || event.target !== input.current) return
+    if (event.shiftKey && event.key !== 'Tab') {
+      if (event.key === 'Enter' && selected?.kind === 'project') {
+        event.preventDefault()
+        if (!event.repeat) void revealProject(selected)
+      }
+      return
+    }
     const field = input.current
     const caret = field.selectionStart === field.selectionEnd
     switch (event.key) {
@@ -223,7 +233,7 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
         {view.category === 'model' && models.rows.length > 0 && models.error && <span role="alert" className={directory.error}>{models.error}</span>}
         {!results.length && !inputs?.failed && <div className={directory.status}>{loading ? t('wait') : view.category === 'model' && !models.rows.length
           ? models.loading ? t('wait') : models.error || t('unavailable') : t('empty')}</div>}
-        <Results {...{ ctx, t, prefix, data, view, results, at, scroll, run, drill, canExpand, home }} />
+        <Results {...{ ctx, t, prefix, data, view, results, at, scroll, run, drill, revealProject, canExpand, home }} />
       </div>
       <Paging searching={inputs?.loading} hint={canExpand(selected) && t(selected.kind === 'settings' ? 'locate' : 'more')}
         range={scroll.range} total={results.length} turn={turn} t={t} />

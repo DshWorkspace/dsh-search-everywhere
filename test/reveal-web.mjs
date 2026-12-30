@@ -2,6 +2,23 @@ import assert from 'node:assert/strict'
 import { threadCount } from './codex.mjs'
 import { checkGroupMenus } from './group-menus-web.mjs'
 
+/** 标题须实际滚到顶部（或已触底），且高亮落在目标原行，不能只检查展开标记。 */
+export async function visibleWorkspace(row) {
+  await row.waitFor()
+  await row.page().waitForFunction(element => {
+    const area = element.closest('[data-sidebar-list-area]')
+    const rect = area.getBoundingClientRect()
+    const heading = element.closest('[data-wo-section]')?.querySelector('.wo-section-heading')
+    const top = heading ? heading.getBoundingClientRect().bottom : rect.top
+    const box = element.getBoundingClientRect()
+    return element.getAttribute('aria-expanded') === 'true' && box.height > 0
+      && box.top >= top - 1 && box.bottom <= rect.bottom + 1
+      && element.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
+      && (box.top - top <= 2 || area.scrollTop + area.clientHeight >= area.scrollHeight - 1)
+      && element.getAnimations().some(a => a.effect.getKeyframes().some(frame => frame.backgroundColor))
+  }, await row.elementHandle())
+}
+
 // 行挂载不代表可见。按实际滚动容器核对展开和动画完成后的目标位置。
 async function visibleRow(row) {
   await row.waitFor()
@@ -14,7 +31,7 @@ async function visibleRow(row) {
 }
 
 /** 只使用原生界面准备目录折叠、筛选、快捷键和副本。 */
-export async function checkReveal(page, project, choose, open) {
+export async function checkReveal(page, project, choose, open, workspaces) {
   const label = 'Reveal current session in sidebar'
   const button = name => page.getByRole('button', { name, exact: true })
   const menu = name => page.getByRole('menuitem', { name, exact: true })
@@ -26,6 +43,19 @@ export async function checkReveal(page, project, choose, open) {
   const editor = main.locator('[data-composer-input][contenteditable="true"]:visible')
   const selected = page.locator('[data-row-key^="session:"][aria-selected="true"]')
   const reveal = button(label)
+  const dialog = page.getByRole('dialog', { name: 'Search everywhere' })
+  const input = dialog.getByRole('searchbox')
+  const section = page.locator('[data-wo-section="workspaces"]')
+  async function layout(name) {
+    await button('Sidebar layout').click()
+    await menu(name).click()
+  }
+  async function findProject(name) {
+    await open()
+    await dialog.getByRole('tab', { name: 'Projects', exact: true }).click()
+    await input.pressSequentially(name)
+    await dialog.getByRole('option', { selected: true }).filter({ hasText: name }).waitFor()
+  }
   await editor.click()
   await choose('Folder 96')
   await main.getByText('Folder 96', { exact: true }).first().waitFor()
@@ -85,6 +115,60 @@ export async function checkReveal(page, project, choose, open) {
   console.log('通过工作区树、重复定位、文本搜索、归档筛选、平铺和收起侧栏验收')
 
   if (process.env.ORDER_PLUGIN) {
+    await layout('Sections')
+    await section.getByRole('button', { name: 'Workspaces', exact: true }).click()
+    await findProject('Folder 58')
+    await input.press('Shift+Enter')
+    await visibleWorkspace(project('Folder 58'))
+    await layout('Workspaces')
+    await section.waitFor({ state: 'detached' })
+    assert.equal(await project('Folder 58').count(), 0, '在分区内定位应保留原布局的平铺偏好')
+  }
+
+  await choose('toggle left sidebar')
+  await reveal.waitFor({ state: 'detached' })
+  await open()
+  await input.pressSequentially('Folder 38')
+  const hit = dialog.getByRole('option', { selected: true })
+  await hit.getByText('Folder 38', { exact: true }).first().waitFor()
+  await input.dispatchEvent('compositionstart')
+  await input.press('Shift+Enter')
+  await input.dispatchEvent('compositionend')
+  await input.dispatchEvent('keydown', { key: 'Enter', shiftKey: true, repeat: true })
+  assert.ok(await input.isVisible())
+  await input.press('Shift+Enter')
+  const empty = project('Folder 38')
+  await visibleWorkspace(empty)
+  assert.equal(await main.getAttribute('data-conversation-session'), id)
+  await page.waitForFunction(el => !el.getAnimations().length, await empty.elementHandle())
+  await area.evaluate(el => { el.scrollTop = 0 })
+  await findProject('Folder 38')
+  await input.press('ArrowRight')
+  await dialog.getByText('Reveal workspace in sidebar', { exact: true }).click()
+  await visibleWorkspace(empty)
+  // 两个同名工作区按路径区分。点第二行时不能沿用键盘选中的第一行。
+  await findProject('Twins')
+  const twins = dialog.getByRole('option').filter({ hasText: 'Twins' })
+  const key = Object.keys(workspaces).find(id => workspaces[id].path.endsWith('/Folder 41'))
+  await twins.filter({ hasText: 'Folder 41' }).locator('[data-reveal-project]').click()
+  await visibleWorkspace(page.locator('[data-row-key="workspace:' + key + '"]'))
+  await option('Workspace Tree')
+  await project('Folder 96').click()
+  await project('Alpha').click()
+  await project('Folder 96').waitFor({ state: 'detached' })
+  await button('Search sessions').click()
+  await query.pressSequentially('No matching sessions')
+  await findProject('Folder 96')
+  await hit.getByRole('button', { name: 'Reveal workspace in sidebar' }).click()
+  await visibleWorkspace(project('Folder 96'))
+  await visibleRow(draft)
+  assert.equal(await query.inputValue(), '')
+  assert.equal(await empty.getAttribute('aria-expanded'), 'true')
+  assert.equal(await main.getAttribute('data-conversation-session'), id)
+  assert.equal(await editor.innerText(), 'Keep this draft')
+  console.log('通过平铺切换、空工作区、重复定位、项目准星、文本搜索和折叠父级验收')
+
+  if (process.env.ORDER_PLUGIN) {
     await option('By group')
     const headings = page.locator('.wo-heading').filter({ has: page.getByText('Folder 96', { exact: true }) })
     const original = headings.filter({ hasNot: page.getByRole('img', { name: 'Copy' }) })
@@ -106,6 +190,25 @@ export async function checkReveal(page, project, choose, open) {
     await visibleRow(original.locator('..').locator('[data-row-key^="session:"]'))
     assert.equal(await group.getAttribute('aria-expanded'), 'true')
     assert.equal(await main.getAttribute('data-conversation-session'), id)
+    await layout('Sections')
+    await original.getByRole('treeitem').click()
+    await group.click()
+    await section.getByRole('button', { name: 'Workspaces', exact: true }).click()
+    await group.waitFor({ state: 'detached' })
+    await findProject('Folder 96')
+    await input.press('Shift+Enter')
+    await visibleWorkspace(original.getByRole('treeitem'))
+    assert.equal(await group.getAttribute('aria-expanded'), 'true')
+    assert.equal(await main.getAttribute('data-conversation-session'), id)
+    await option('Workspaces')
+    await page.keyboard.press('Escape')
+    await section.waitFor({ state: 'detached' })
+    await findProject('Folder 96')
+    await input.press('Shift+Enter')
+    await page.getByText(/Workspaces section hidden/).waitFor()
+    assert.equal(await section.count(), 0)
+    await layout('Workspaces')
+    await original.waitFor()
     await checkGroupMenus(page, open, choose, group, original)
     assert.equal(await main.getAttribute('data-conversation-session'), id)
     await option('WorkSpace')
@@ -120,7 +223,6 @@ export async function checkReveal(page, project, choose, open) {
     await editor.click()
     const title = '项目设置与会话记录检索测试 ' + (threadCount - 1)
     await button('Search everywhere').click()
-    const dialog = page.getByRole('dialog', { name: 'Search everywhere' })
     await dialog.getByRole('searchbox').pressSequentially('xmsz ' + (threadCount - 1))
     await dialog.getByRole('option').filter({ hasText: title }).click()
     await main.getByText('local-one', { exact: true }).first().waitFor()
@@ -131,6 +233,9 @@ export async function checkReveal(page, project, choose, open) {
     await page.keyboard.press('Escape')
     await reveal.click()
     await page.getByText(/Current session hidden/).waitFor()
+    await findProject('CodexOnly')
+    await input.press('Shift+Enter')
+    await page.getByText(/Workspace hidden/).waitFor()
     assert.equal(await project('CodexOnly').count(), 0)
     await button('View options').click()
     await page.getByText('Codex', { exact: true }).last().click()

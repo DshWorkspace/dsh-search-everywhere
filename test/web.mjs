@@ -5,7 +5,7 @@ import { checkMobile } from './mobile-web.mjs'
 import { checkResults, highlightedText } from './results-web.mjs'
 import { checkSettings } from './settings-web.mjs'
 import { checkActions } from './actions-web.mjs'
-import { checkReveal } from './reveal-web.mjs'
+import { checkReveal, visibleWorkspace } from './reveal-web.mjs'
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -60,7 +60,8 @@ try {
   for (const title of ['Alpha', 'Beta', '测试项目', ...Array.from({ length: 97 }, (_, i) => 'Folder ' + i)]) {
     const path = join(home, process.env.REVEAL_ONLY && title === 'Folder 96' ? 'Alpha' : '', title)
     await mkdir(path)
-    workspaces[randomUUID()] = { title, path, sessionIds: [], createdAt, updatedAt: createdAt }
+    const name = process.env.REVEAL_ONLY && ['Folder 40', 'Folder 41'].includes(title) ? 'Twins' : title
+    workspaces[randomUUID()] = { title: name, path, sessionIds: [], createdAt, updatedAt: createdAt }
   }
   const workspaceIds = Object.keys(workspaces)
   await mkdir(join(home, 'storages'))
@@ -123,7 +124,7 @@ try {
   await page.route('**/*', route => new URL(route.request().url()).origin === new URL(url).origin ? route.continue() : route.abort())
   if (process.env.WINDOWS) await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'Win32' }))
   await page.goto(url)
-  await checkWorkflow()
+  await checkWorkflow(workspaces)
   assert.deepEqual(errors, [])
 } catch (error) {
   console.error(errors, (await page?.locator('body').innerText({ timeout: 1000 }).catch(() => ''))?.slice(-800))
@@ -138,7 +139,7 @@ try {
   await rm(home, { recursive: true, force: true })
 }
 
-async function checkWorkflow() {
+async function checkWorkflow(workspaces) {
   const button = name => page.getByRole('button', { name, exact: true })
   await button('Continue').waitFor()
   await page.keyboard.press('Shift')
@@ -166,7 +167,7 @@ async function checkWorkflow() {
     await dialog.waitFor({ state: 'detached' })
   }
   if (process.env.AGGREGATE_ONLY) return checkAggregate(page, project, typeQuery)
-  if (process.env.REVEAL_ONLY) return checkReveal(page, project, choose, open)
+  if (process.env.REVEAL_ONLY) return checkReveal(page, project, choose, open, workspaces)
   if (process.env.BENCH) return checkLatency(page, dialog, open, project)
   const main = page.locator('[data-slot="main"] [data-conversation-session]:visible')
   const editor = main.locator('[data-composer-input][contenteditable="true"]:visible')
@@ -328,6 +329,11 @@ async function checkWorkflow() {
   const current = await main.getAttribute('data-conversation-session')
   await choose('Select In')
   await page.locator('[data-row-key="session:' + current + '"][aria-selected="true"]').waitFor()
+  await open()
+  await input.pressSequentially('Folder 64')
+  await selected.locator('[data-reveal-project]').waitFor()
+  await key('Shift+Enter')
+  await visibleWorkspace(project('Folder 64'))
   assert.equal(await main.getAttribute('data-conversation-session'), current)
   assert.equal(await history.evaluate(el => el.scrollTop), position)
   await choose('scroll to bottom')
@@ -375,8 +381,21 @@ async function checkWorkflow() {
   await button('Send message').click()
   await main.getByText('Paragraph 94', { exact: true }).waitFor()
   const second = await main.getAttribute('data-conversation-session')
+  await editor.pressSequentially('Draft text')
+  await moveLeft('Shift+ArrowLeft')
+  await open()
+  await dialog.getByRole('option').filter({ hasText: 'Alpha' }).locator('[data-reveal-project]').click()
+  await visibleWorkspace(project('Alpha'))
+  await page.locator('[data-row-key="session:' + first + '"]').waitFor()
+  assert.equal(await main.getAttribute('data-conversation-session'), second)
+  assert.equal(await editor.innerText(), 'Draft text')
+  assert.equal(await page.evaluate(() => getSelection().toString()), 'xt')
+  await editor.selectText()
+  await key('Backspace')
   await open()
   assert.match(await selected.innerText(), /Alpha/)
+  await key('Shift+Enter')
+  assert.equal(await input.isVisible(), true, '选中会话时 Shift+Enter 不执行项目定位或打开会话')
   await key('ArrowRight')
   await dialog.getByText('Pin session').waitFor()
   await key('ArrowLeft')

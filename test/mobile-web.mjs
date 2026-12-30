@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { checkLatency } from './latency-web.mjs'
 import { highlightedText } from './results-web.mjs'
+import { visibleWorkspace } from './reveal-web.mjs'
 
 /** 手机只能从抽屉入口唤起搜索。用触摸依次验证焦点、结果菜单、关闭和再次进入。 */
 export async function checkMobile(page, workspace) {
@@ -47,6 +48,7 @@ export async function checkMobile(page, workspace) {
     return text.getBoundingClientRect().width <= tab.clientWidth
   })), '分类名称不能互相遮挡')
   assert.ok(await projects.first().locator('[data-drill]').evaluate(el => el.clientWidth >= 36 && el.clientHeight >= 36))
+  assert.ok(await projects.first().locator('[data-reveal-project]').evaluate(el => el.clientWidth >= 36 && el.clientHeight >= 36))
   assert.ok(await projects.count() <= 8, '小屏首屏只需挂载可见结果和少量缓冲行')
   await next.tap()
   assert.ok(await list.evaluate(el => el.scrollTop > 0))
@@ -84,6 +86,13 @@ export async function checkMobile(page, workspace) {
   await drawer.getByRole('button', { name: 'Reveal current session in sidebar' }).tap()
   await draft.waitFor()
   assert.equal(await drawer.count(), 1, '抽屉已打开时不得再次切换开关')
+  await open()
+  await input.fill('Folder 48')
+  await list.getByRole('option', { selected: true }).locator('[data-reveal-project]').tap()
+  await drawer.waitFor()
+  await visibleWorkspace(workspace('Folder 48'))
+  await draft.waitFor()
+  await page.locator('[data-slot="main"]').getByText('Beta', { exact: true }).first().waitFor()
   // 长消息的前半段可以省略，窄屏仍须读到实际命中的词。
   await page.keyboard.press('Escape')
   await drawer.waitFor({ state: 'detached' })

@@ -45,7 +45,19 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-/* 横屏触控设备也要保留点击面积。 */
+/* 两个行尾操作各有独立的触摸范围，横屏也能直接点按。 */
+@media (pointer: coarse), (max-width: 520px), (max-height: 440px) {
+  .dialog .actions {
+    align-self: stretch;
+    margin: -6px -8px -6px auto;
+  }
+
+  .dialog .actions > * {
+    width: 40px;
+    height: 100%;
+  }
+}
+
 @media (pointer: coarse) {
   .dialog [data-reply] {
     min-height: 44px;
@@ -95,13 +107,6 @@
 
   .dialog [data-reply="commentary"] {
     padding-block: 6px;
-  }
-
-  .dialog [data-drill] {
-    align-self: stretch;
-    justify-content: center;
-    width: 40px;
-    margin: -6px -8px -6px auto;
   }
 
   .dialog .footer {

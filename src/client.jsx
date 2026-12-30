@@ -47,8 +47,8 @@ function register(ctx, key, t, run) {
 export function apply(ctx) {
   ctx.effect(() => ctx.locale.register(locale, labels))
   const t = ctx.locale.bind(locale)
-  const { read: getSidebar, phase, reveal } = sidebar(ctx, t)
   const providers = searchProviders()
+  const { read: getSidebar, phase, reveal } = sidebar(ctx, t, providers)
   ctx.provide('searchEverywhere', { register: providers.register })
   ctx.inject(['remote', 'remote.session'], async scope => {
     await scope.remote.$mount(inputSearchApi)

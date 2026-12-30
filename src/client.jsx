@@ -44,7 +44,7 @@ function register(ctx, key, t, run) {
 }
 
 /** 仅在显式打开时投影目录；按当前页面记录访问次序，不读日志或预加载其他会话。 */
-export function apply(ctx) {
+export function apply(ctx, config) {
   ctx.effect(() => ctx.locale.register(locale, labels))
   const t = ctx.locale.bind(locale)
   const providers = searchProviders()
@@ -60,7 +60,7 @@ export function apply(ctx) {
   })
   const panel = createSnapshotStore(null)
   const initials = new WeakMap()
-  const enabled = createSnapshotStore(true, { persist: { name: 'dsh.search-everywhere.double-shift' } })
+  const enabled = config.doubleShift
   const recent = createSnapshotStore([])
   const used = createSnapshotStore([])
   const { selection } = ctx.uiWorkspace

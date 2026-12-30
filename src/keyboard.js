@@ -35,7 +35,7 @@ export function listenForGestures(shortcuts, shiftEnabled, open, focusInput) {
   const dispose = shortcuts.observeFixedInput(input => gesture.down(input, performance.now()))
   const release = event => {
     if (gesture.up(event.code, performance.now()) && !event.defaultPrevented && !event.isComposing
-      && shiftEnabled.getSnapshot()) open()
+      && shiftEnabled.get()) open()
   }
   window.addEventListener('keyup', release)
   return () => {

@@ -1,8 +1,11 @@
+import z from '@deepseek-ai/schemastery'
 import { join } from 'node:path'
 import { createInputIndex } from './input-index/service.js'
 import { nativeIndex, nativeTexts, searchable } from './input-index/native.js'
 import { matchMessages, prepare } from './input-index/match.js'
 import { inputSearchApi } from './input-search-api.js'
+
+export const Config = z.object({ doubleShift: z.boolean().default(true).volatile() })
 
 /** 原生全文索引按词匹配，会漏掉中文词中间的连续片段。只读当前可见消息，不激活 Agent。 */
 export async function* searchNativeInputs(ctx, query, sessionIds, signal, surface) {

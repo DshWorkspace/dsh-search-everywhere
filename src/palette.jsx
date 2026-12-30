@@ -31,7 +31,18 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
   const input = useRef(null)
   const composition = useRef(null)
   const prefix = useId()
-  const shift = useSyncExternalStore(enabled.subscribe, enabled.getSnapshot)
+  const shift = useSyncExternalStore(fn => enabled.subscribe(fn), () => enabled.get())
+  const form = ctx.get('configForms')?.get('dsh-search-everywhere')
+  const writable = useSyncExternalStore(fn => form?.subscribe(fn) ?? (() => {}), () => {
+    const state = form?.getSnapshot()
+    return state?.status === 'ready' && state.writable
+  })
+  async function changeShift(value) {
+    try {
+      if (await form?.set('doubleShift', value)) return
+    } catch {}
+    ctx.contextMenus.notify(t('failed'), false)
+  }
   const { results, loading, models, data, directory: getDirectory, home, inputs } = usePaletteSearch(ctx, page, view, used, t)
   const at = Math.min(view.index, results.length - 1)
   const selected = results[at]
@@ -211,7 +222,7 @@ export function Palette({ page, ctx, enabled, used, t, close }) {
           <h2 className={preset.title}>{t('open')}</h2>
           <div className={headerGroup}>
             <Tag tone="quiet">{t('shift')}</Tag>
-            <Switch checked={shift} onChange={value => enabled.set(value)} label={t('shift')} title={t('shift')} />
+            <Switch checked={shift} disabled={!writable} onChange={changeShift} label={t('shift')} title={t('shift')} />
             <Button className={guide.guideClose} aria-label={t('close')} onClick={dismiss}>
               <IconCloseOutlineRegular size={18} />
             </Button>

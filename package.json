@@ -52,7 +52,7 @@
     "test": "esbuild test/search.test.mjs --bundle --platform=node --format=esm --outfile=.runtime/search.test.mjs && node --test .runtime/search.test.mjs test/input-index.test.mjs",
     "test:web": "node test/web.mjs",
     "prepack": "npm run build",
-    "package:plugin": "node scripts/package.mjs"
+    "package:plugin": "dsh-plugin-pack"
   },
   "devDependencies": {
     "@deepseek-ai/dsh-api-session-controller": "0.3.0-rc.2",
@@ -67,6 +67,7 @@
     "@deepseek-ai/dsh-util-text-search": "0.3.0-rc.2",
     "@deepseek-ai/dsh-util-values": "0.3.0-rc.2",
     "@deepseek-ai/dsh-util-workspace-path": "0.3.0-rc.2",
+    "dsh-plugin-tools": "https://codeload.github.com/DshWorkspace/dsh-plugin-tools/tar.gz/ea035daeba2c0792d605ea0a4a8d3b69f9a62a2e",
     "esbuild": "0.27.4",
     "pinyin-pro": "3.27.0",
     "playwright-core": "1.64.1",

@@ -30,6 +30,20 @@ async function visibleRow(row) {
   assert.equal(await row.getAttribute('aria-selected'), 'true')
 }
 
+/** 通过侧栏菜单创建分组，保留工作区原行与分组各自的展开状态。 */
+export async function moveToNewGroup(page, row, title) {
+  const menu = name => page.getByRole('menuitem', { name, exact: true })
+  await row.click({ button: 'right' })
+  await menu('Move to group').hover()
+  await menu('New group…').click()
+  const name = page.getByRole('textbox', { name: 'Group name' })
+  await name.pressSequentially(title)
+  await name.press('Enter')
+  const group = page.locator('.wo-group').filter({ hasText: title })
+  await group.waitFor()
+  return group
+}
+
 /** 只使用原生界面准备目录折叠、筛选、快捷键和副本。 */
 export async function checkReveal(page, project, choose, open, workspaces) {
   const label = 'Reveal current session in sidebar'
@@ -172,14 +186,7 @@ export async function checkReveal(page, project, choose, open, workspaces) {
     await option('By group')
     const headings = page.locator('.wo-heading').filter({ has: page.getByText('Folder 96', { exact: true }) })
     const original = headings.filter({ hasNot: page.getByRole('img', { name: 'Copy' }) })
-    await original.getByRole('treeitem').click({ button: 'right' })
-    await menu('Move to group').hover()
-    await menu('New group…').click()
-    const name = page.getByRole('textbox', { name: 'Group name' })
-    await name.pressSequentially('Drafts')
-    await name.press('Enter')
-    const group = page.locator('.wo-group').filter({ hasText: 'Drafts' })
-    await group.waitFor()
+    const group = await moveToNewGroup(page, original.getByRole('treeitem'), 'Drafts')
     await original.getByRole('treeitem').click({ button: 'right' })
     await menu('Create copy in').hover()
     await menu('Top level').click()

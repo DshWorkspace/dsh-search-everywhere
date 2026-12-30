@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { codexThreadId } from './codex.mjs'
+import { moveToNewGroup, visibleWorkspace } from './reveal-web.mjs'
 
 /** 模拟原生控制器先就绪。等待真实结果和输入栏回读，不依赖服务器返回速度。 */
 export async function checkAggregate(page, project, typeQuery) {
@@ -196,4 +197,27 @@ export async function checkAggregate(page, project, typeQuery) {
   await choose('New session with DeepSeek')
   await main.getByText(/DeepSeek-V4/).first().waitFor()
   assert.match(await main.innerText(), /Folder 72/)
+
+  if (process.env.ORDER_PLUGIN) {
+    // 聚合页的目录 ID 含有路径和引号，逻辑树以另一套位置 ID 记录折叠状态。
+    const current = await main.getAttribute('data-conversation-session')
+    await page.getByRole('button', { name: 'View options', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'By group', exact: true }).click()
+    const row = project('CodexOnly')
+    const group = await moveToNewGroup(page, row, 'Tools')
+    if (await row.getAttribute('aria-expanded') === 'true') await row.click()
+    assert.equal(await row.getAttribute('aria-expanded'), 'false')
+    assert.equal(await group.getAttribute('aria-expanded'), 'true')
+    await open()
+    await typeQuery('CodexOnly')
+    await option('CodexOnly').locator('[data-reveal-project]').click()
+    const hidden = page.getByText(/Workspace hidden/)
+    await row.and(page.locator('[aria-expanded=true]')).or(hidden).first().waitFor()
+    assert.equal(await hidden.count(), 0, '折叠的工作区不应被误判为筛选隐藏')
+    await visibleWorkspace(row)
+    const heading = page.locator('.wo-heading').filter({ has: row })
+    await heading.locator('..').locator('[data-row-key^="session:"]').first().waitFor()
+    assert.equal(await main.getAttribute('data-conversation-session'), current)
+    console.log('通过聚合页跨来源定位折叠工作区并显示历史会话验收')
+  }
 }
